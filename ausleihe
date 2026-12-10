@@ -1,1586 +1,207 @@
-/* =========================================================================
-   sucher — Kamera-Simulator
-   Alles rechnet im Browser. Keine Daten, keine Cookies, kein Backend.
-   ========================================================================= */
-(function () {
-  'use strict';
-
-  var NS = 'http://www.w3.org/2000/svg';
-
-  /* -----------------------------------------------------------------------
-     1. Daten
-     ----------------------------------------------------------------------- */
-
-  var SENSORS = {
-    ff: { id: 'ff', label: 'Vollformat', dim: '36 × 24 mm', w: 36, h: 24, coc: 0.03 },
-    apsc: { id: 'apsc', label: 'APS-C', dim: '23,5 × 15,6 mm', w: 23.5, h: 15.6, coc: 0.019 },
-    mft: { id: 'mft', label: 'MFT', dim: '17,3 × 13 mm', w: 17.3, h: 13, coc: 0.015 }
-  };
-
-  var LENSES = {
-    kit: {
-      id: 'kit',
-      label: '24–105 mm f/4–7,1',
-      short: '24–105',
-      stops: [24, 28, 35, 50, 70, 85, 105],
-      wide: 4,
-      tele: 7.1
-    },
-    fifty: { id: 'fifty', label: '50 mm f/1,8', short: '50', stops: [50], wide: 1.8, tele: 1.8 },
-    portrait: { id: 'portrait', label: '85 mm f/1,8', short: '85', stops: [85], wide: 1.8, tele: 1.8 },
-    tele: {
-      id: 'tele',
-      label: '70–200 mm f/2,8',
-      short: '70–200',
-      stops: [70, 85, 100, 135, 160, 200],
-      wide: 2.8,
-      tele: 2.8
-    }
-  };
-
-  /* Kameragehäuse (Daten laut Canon-Datenblättern).
-     isoH: erweiterte Stufen (H/H1/H2), ibis: Stufen laut CIPA,
-     noise: grobe Schätzung der Rauschreserve in Blendenstufen (Simulation). */
-  var CAMERAS = {
-    '6d2': {
-      id: '6d2', name: 'Canon EOS 6D Mark II', short: 'EOS 6D Mark II', type: 'DSLR', mount: 'EF',
-      w: 35.9, mp: 26.2, isoMax: 40000, isoH: [51200, 102400], shMax: 4000, shMaxE: 0,
-      ibis: 0, af: '45 Kreuzsensoren', fps: '6,5', sync: '1/180', noise: 0.3
-    },
-    '5d3': {
-      id: '5d3', name: 'Canon EOS 5D Mark III', short: 'EOS 5D Mark III', type: 'DSLR', mount: 'EF',
-      w: 36, mp: 22.3, isoMax: 25600, isoH: [51200, 102400], shMax: 8000, shMaxE: 0,
-      ibis: 0, af: '61 Messfelder (41 Kreuz)', fps: '6', sync: '1/200', noise: 0
-    },
-    '5d4': {
-      id: '5d4', name: 'Canon EOS 5D Mark IV', short: 'EOS 5D Mark IV', type: 'DSLR', mount: 'EF',
-      w: 36, mp: 30.4, isoMax: 32000, isoH: [51200, 102400], shMax: 8000, shMaxE: 0,
-      ibis: 0, af: '61 Messfelder (41 Kreuz)', fps: '7', sync: '1/200', noise: 0.35
-    },
-    r: {
-      id: 'r', name: 'Canon EOS R', short: 'EOS R', type: 'Spiegellos', mount: 'RF',
-      w: 36, mp: 30.3, isoMax: 40000, isoH: [51200, 102400], shMax: 8000, shMaxE: 0,
-      ibis: 0, af: 'Dual Pixel AF, 5655 Positionen', fps: '8', sync: '1/200', noise: 0.35
-    },
-    r6m2: {
-      id: 'r6m2', name: 'Canon EOS R6 Mark II', short: 'EOS R6 Mark II', type: 'Spiegellos', mount: 'RF',
-      w: 36, mp: 24.2, isoMax: 102400, isoH: [204800], shMax: 8000, shMaxE: 16000,
-      ibis: 8, af: 'Dual Pixel AF II, 1053 Zonen', fps: '12 mech. / 40 elektr.', sync: '1/200', noise: 0.9
-    },
-    r5: {
-      id: 'r5', name: 'Canon EOS R5', short: 'EOS R5', type: 'Spiegellos', mount: 'RF',
-      w: 36, mp: 45, isoMax: 51200, isoH: [102400], shMax: 8000, shMaxE: 0,
-      ibis: 8, af: 'Dual Pixel AF II, 5940 Positionen', fps: '12 mech. / 20 elektr.', sync: '1/200', noise: 0.4
-    },
-    apsc: {
-      id: 'apsc', name: 'APS-C (allgemein)', short: 'APS-C', type: 'allgemein', mount: '',
-      sensor: 'apsc', isoMax: 25600, isoH: [], shMax: 4000, shMaxE: 0, ibis: 0, noise: -0.6
-    },
-    mft: {
-      id: 'mft', name: 'MFT (allgemein)', short: 'MFT', type: 'allgemein', mount: '',
-      sensor: 'mft', isoMax: 25600, isoH: [], shMax: 4000, shMaxE: 0, ibis: 0, noise: -1.2
-    }
-  };
-  // Wie viele der IBIS-Stufen die Simulation real ansetzt (CIPA-Werte gelten für ideale Bedingungen)
-  var IBIS_EFFECTIVE = 5;
-
-  var APERTURES = [1.4, 1.6, 1.8, 2, 2.2, 2.5, 2.8, 3.2, 3.5, 4, 4.5, 5, 5.6, 6.3, 7.1, 8, 9, 10, 11, 13, 14, 16, 18, 20, 22];
-  var SHUTTERS = [16000, 12800, 10000, 8000, 6400, 5000, 4000, 3200, 2500, 2000, 1600, 1250, 1000, 800, 640, 500, 400, 320, 250, 200, 160, 125, 100, 80, 60, 50, 40, 30, 25, 20, 15, 13, 10, 8, 6, 5, 4, 3.2, 2.5, 2, 1.6, 1.3, 1];
-  var ISOS = [100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800, 16000, 20000, 25600, 32000, 40000, 51200, 64000, 80000, 102400, 204800];
-
-  /* -----------------------------------------------------------------------
-     2. Figuren (frontal, mit Gesichtern und Haltungen)
-     ----------------------------------------------------------------------- */
-
-  function shade(hex, amt) {
-    var c = hex.replace('#', '');
-    var f = function (v) { return Math.max(0, Math.min(255, Math.round(v * amt))); };
-    var hx = function (v) { return ('0' + v.toString(16)).slice(-2); };
-    return '#' + hx(f(parseInt(c.substr(0, 2), 16))) + hx(f(parseInt(c.substr(2, 2), 16))) + hx(f(parseInt(c.substr(4, 2), 16)));
-  }
-
-  function pt(x, y, ang, len) {
-    var r = (ang * Math.PI) / 180;
-    return [x + Math.sin(r) * len, y + Math.cos(r) * len];
-  }
-
-  function limb(x1, y1, a1, l1, a2, l2, w, color) {
-    var k = pt(x1, y1, a1, l1);
-    var f = pt(k[0], k[1], a2, l2);
-    return '<path d="M' + x1.toFixed(1) + ' ' + y1.toFixed(1) +
-      ' L' + k[0].toFixed(1) + ' ' + k[1].toFixed(1) +
-      ' L' + f[0].toFixed(1) + ' ' + f[1].toFixed(1) +
-      '" stroke="' + color + '" stroke-width="' + w.toFixed(1) +
-      '" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
-  }
-
-  function limbEnd(x1, y1, a1, l1, a2, l2) {
-    var k = pt(x1, y1, a1, l1);
-    return pt(k[0], k[1], a2, l2);
-  }
-
-  /* Winkel: 0 = senkrecht nach unten, positiv = nach rechts */
-  var POSES = {
-    stand: { legL: [-4, -1], legR: [4, 1], armL: [-7, -4], armR: [7, 4], leg: 0.216, arm: 0.158 },
-    stride: { legL: [-30, -4], legR: [22, 72], armL: [-26, 22], armR: [26, -22], leg: 0.235, arm: 0.162 },
-    dance: { legL: [-26, -12], legR: [24, 10], armL: [-150, -178], armR: [96, 84], leg: 0.222, arm: 0.16 },
-    play: { legL: [-9, -3], legR: [9, 3], armL: [-20, -34], armR: [18, 26], leg: 0.216, arm: 0.158 },
-    walk: { legL: [-15, -4], legR: [14, 8], armL: [-11, -16], armR: [11, 16], leg: 0.222, arm: 0.158 }
-  };
-
-  function frontal(o) {
-    var x = o.x, base = o.base, h = o.h;
-    var skin = o.skin || '#e2b192';
-    var skinD = shade(skin, 0.84);
-    var hair = o.hair || '#3b2b22';
-    var hairD = shade(hair, 0.7);
-    var cloth = o.cloth || '#3c4b5c';
-    var clothD = shade(cloth, 0.78);
-    var style = o.style || 'bob';
-    var pose = POSES[o.pose || 'stand'];
-
-    var R = h * 0.068;                 // Kopfradius (hoch)
-    var headCy = base - h + R;         // Kopfmitte
-    var shY = base - h * 0.826;        // Schulterlinie
-    var shW = h * 0.155;               // halbe Schulterbreite
-    var waistY = base - h * 0.55;
-    var hipY = base - h * 0.44;
-    var hem = hipY + h * (o.coat || 0);
-    var neckTop = headCy + R * 0.62;
-    var armW = h * 0.035;
-    var legW = h * 0.052;
-    var legLen = h * pose.leg;
-    var armLen = h * pose.arm;
-
-    var s = '';
-
-    s += '<ellipse cx="' + x + '" cy="' + (base + h * 0.006) + '" rx="' + (h * 0.13) + '" ry="' + (h * 0.018) +
-      '" fill="' + (o.shadowColor || '#000') + '" opacity="' + (o.shadowOpacity || 0.2) + '"/>';
-
-    if (style === 'long') {
-      s += '<path d="M' + (x - R * 1.15) + ' ' + (headCy - R * 0.05) +
-        ' C ' + (x - R * 1.32) + ' ' + (headCy + R * 1.5) + ' ' + (x - R * 1.12) + ' ' + (headCy + R * 2.2) + ' ' + (x - R * 0.92) + ' ' + (headCy + R * 2.35) +
-        ' L ' + (x + R * 0.92) + ' ' + (headCy + R * 2.35) +
-        ' C ' + (x + R * 1.12) + ' ' + (headCy + R * 2.2) + ' ' + (x + R * 1.32) + ' ' + (headCy + R * 1.5) + ' ' + (x + R * 1.15) + ' ' + (headCy - R * 0.05) +
-        ' Z" fill="' + hairD + '"/>';
-    } else if (style === 'bun') {
-      s += '<circle cx="' + x + '" cy="' + (headCy - R * 1.2) + '" r="' + R * 0.4 + '" fill="' + hairD + '"/>';
-    }
-
-    if (style === 'bob' || style === 'long') {
-      s += '<ellipse cx="' + x + '" cy="' + (headCy - R * 0.04) + '" rx="' + (R * 1.08) + '" ry="' + (R * 1.06) + '" fill="' + hairD + '"/>';
-    }
-
-    // Beine (hinter dem Oberkörper)
-    var legs = o.legs || clothD;
-    var shoe = shade(legs, 0.45);
-    var lL = limb(x - h * 0.052, hipY, pose.legL[0], legLen, pose.legL[1], legLen, legW, legs);
-    var lR = limb(x + h * 0.052, hipY, pose.legR[0], legLen, pose.legR[1], legLen, legW, legs);
-    s += lL + lR;
-    var fL = limbEnd(x - h * 0.052, hipY, pose.legL[0], legLen, pose.legL[1], legLen);
-    var fR = limbEnd(x + h * 0.052, hipY, pose.legR[0], legLen, pose.legR[1], legLen);
-    s += '<ellipse cx="' + fL[0].toFixed(1) + '" cy="' + fL[1].toFixed(1) + '" rx="' + (legW * 0.72).toFixed(1) +
-      '" ry="' + (legW * 0.4).toFixed(1) + '" fill="' + shoe + '"/>';
-    s += '<ellipse cx="' + fR[0].toFixed(1) + '" cy="' + fR[1].toFixed(1) + '" rx="' + (legW * 0.72).toFixed(1) +
-      '" ry="' + (legW * 0.4).toFixed(1) + '" fill="' + shoe + '"/>';
-
-    // Rumpf
-    s += '<path d="M' + (x - shW) + ' ' + (shY + h * 0.012) +
-      ' Q ' + (x - shW * 0.55) + ' ' + (shY - h * 0.014) + ' ' + (x - shW * 0.2) + ' ' + (shY - h * 0.006) +
-      ' L ' + (x + shW * 0.2) + ' ' + (shY - h * 0.006) +
-      ' Q ' + (x + shW * 0.55) + ' ' + (shY - h * 0.014) + ' ' + (x + shW) + ' ' + (shY + h * 0.012) +
-      ' L ' + (x + shW * 0.86) + ' ' + waistY +
-      ' L ' + (x + shW * 0.92) + ' ' + hem +
-      ' L ' + (x - shW * 0.92) + ' ' + hem +
-      ' L ' + (x - shW * 0.86) + ' ' + waistY + ' Z" fill="' + cloth + '"/>';
-    s += '<path d="M' + (x + shW * 0.06) + ' ' + (shY + h * 0.01) + ' L ' + (x + shW * 0.08) + ' ' + hem +
-      '" stroke="' + clothD + '" stroke-width="' + (h * 0.011) + '" opacity=".7" fill="none"/>';
-
-    // Arme
-    var shL = [x - shW * 0.9, shY + h * 0.018];
-    var shR = [x + shW * 0.9, shY + h * 0.018];
-    s += limb(shL[0], shL[1], pose.armL[0], armLen, pose.armL[1], armLen, armW, cloth);
-    s += limb(shR[0], shR[1], pose.armR[0], armLen, pose.armR[1], armLen, armW, cloth);
-    var hLp = limbEnd(shL[0], shL[1], pose.armL[0], armLen, pose.armL[1], armLen);
-    var hRp = limbEnd(shR[0], shR[1], pose.armR[0], armLen, pose.armR[1], armLen);
-    s += '<circle cx="' + hLp[0].toFixed(1) + '" cy="' + hLp[1].toFixed(1) + '" r="' + (armW * 0.66).toFixed(1) + '" fill="' + skin + '"/>';
-    s += '<circle cx="' + hRp[0].toFixed(1) + '" cy="' + hRp[1].toFixed(1) + '" r="' + (armW * 0.66).toFixed(1) + '" fill="' + skin + '"/>';
-
-    // Hals
-    s += '<path d="M' + (x - R * 0.27) + ' ' + (neckTop - R * 0.35) + ' L ' + (x - R * 0.31) + ' ' + (shY + h * 0.01) +
-      ' L ' + (x + R * 0.31) + ' ' + (shY + h * 0.01) + ' L ' + (x + R * 0.27) + ' ' + (neckTop - R * 0.35) +
-      ' Z" fill="' + skinD + '"/>';
-
-    // Kopf
-    s += '<ellipse cx="' + (x - R * 0.88) + '" cy="' + (headCy + R * 0.1) + '" rx="' + (R * 0.16) + '" ry="' + (R * 0.21) + '" fill="' + skinD + '"/>';
-    s += '<ellipse cx="' + (x + R * 0.88) + '" cy="' + (headCy + R * 0.1) + '" rx="' + (R * 0.16) + '" ry="' + (R * 0.21) + '" fill="' + skinD + '"/>';
-    s += '<ellipse cx="' + x + '" cy="' + headCy + '" rx="' + (R * 0.86) + '" ry="' + R + '" fill="' + skin + '"/>';
-    s += '<path d="M' + (x - R * 0.86) + ' ' + (headCy + R * 0.25) +
-      ' Q ' + x + ' ' + (headCy + R * 1.18) + ' ' + (x + R * 0.86) + ' ' + (headCy + R * 0.25) + ' Z" fill="' + skinD + '" opacity=".35"/>';
-
-    var ey = headCy - R * 0.05;
-    var ex = R * 0.33;
-    s += '<ellipse cx="' + (x - ex) + '" cy="' + ey + '" rx="' + (R * 0.2) + '" ry="' + (R * 0.135) + '" fill="#f7f1e6"/>';
-    s += '<ellipse cx="' + (x + ex) + '" cy="' + ey + '" rx="' + (R * 0.2) + '" ry="' + (R * 0.135) + '" fill="#f7f1e6"/>';
-    s += '<circle cx="' + (x - ex) + '" cy="' + ey + '" r="' + (R * 0.088) + '" fill="' + (o.eye || '#2b211c') + '"/>';
-    s += '<circle cx="' + (x + ex) + '" cy="' + ey + '" r="' + (R * 0.088) + '" fill="' + (o.eye || '#2b211c') + '"/>';
-    s += '<circle cx="' + (x - ex + R * 0.03) + '" cy="' + (ey - R * 0.035) + '" r="' + (R * 0.03) + '" fill="#fff" opacity=".9"/>';
-    s += '<circle cx="' + (x + ex + R * 0.03) + '" cy="' + (ey - R * 0.035) + '" r="' + (R * 0.03) + '" fill="#fff" opacity=".9"/>';
-
-    s += '<path d="M' + (x - ex - R * 0.2) + ' ' + (ey - R * 0.26) + ' q ' + (R * 0.2) + ' ' + (-R * 0.09) + ' ' + (R * 0.4) + ' 0" stroke="' + hairD + '" stroke-width="' + (R * 0.075) + '" fill="none" stroke-linecap="round"/>';
-    s += '<path d="M' + (x + ex - R * 0.2) + ' ' + (ey - R * 0.26) + ' q ' + (R * 0.2) + ' ' + (-R * 0.09) + ' ' + (R * 0.4) + ' 0" stroke="' + hairD + '" stroke-width="' + (R * 0.075) + '" fill="none" stroke-linecap="round"/>';
-
-    s += '<path d="M' + x + ' ' + (headCy + R * 0.08) + ' v ' + (R * 0.22) +
-      '" stroke="' + skinD + '" stroke-width="' + (R * 0.055) + '" fill="none" stroke-linecap="round"/>';
-
-    s += '<path d="M' + (x - R * 0.17) + ' ' + (headCy + R * 0.5) +
-      ' q ' + (R * 0.17) + ' ' + (R * 0.13) + ' ' + (R * 0.34) + ' 0' +
-      '" stroke="' + (o.lip || '#a3615a') + '" stroke-width="' + (R * 0.08) + '" fill="none" stroke-linecap="round"/>';
-
-    if (style === 'short') {
-      s += '<path d="M' + (x - R * 0.9) + ' ' + (headCy - R * 0.1) +
-        ' C ' + (x - R * 0.94) + ' ' + (headCy - R * 1.12) + ' ' + (x + R * 0.94) + ' ' + (headCy - R * 1.12) + ' ' + (x + R * 0.9) + ' ' + (headCy - R * 0.1) +
-        ' C ' + (x + R * 0.52) + ' ' + (headCy - R * 0.64) + ' ' + (x - R * 0.52) + ' ' + (headCy - R * 0.64) + ' ' + (x - R * 0.9) + ' ' + (headCy - R * 0.1) + ' Z" fill="' + hair + '"/>';
-    } else if (style === 'bob' || style === 'long') {
-      s += '<path d="M' + (x - R * 0.92) + ' ' + (headCy - R * 0.02) +
-        ' C ' + (x - R * 0.98) + ' ' + (headCy - R * 1.2) + ' ' + (x + R * 0.98) + ' ' + (headCy - R * 1.2) + ' ' + (x + R * 0.92) + ' ' + (headCy - R * 0.02) +
-        ' C ' + (x + R * 0.74) + ' ' + (headCy - R * 0.56) + ' ' + (x + R * 0.24) + ' ' + (headCy - R * 0.72) + ' ' + (x - R * 0.08) + ' ' + (headCy - R * 0.44) +
-        ' C ' + (x - R * 0.44) + ' ' + (headCy - R * 0.72) + ' ' + (x - R * 0.74) + ' ' + (headCy - R * 0.54) + ' ' + (x - R * 0.92) + ' ' + (headCy - R * 0.02) + ' Z" fill="' + hair + '"/>';
-    } else if (style === 'bun') {
-      s += '<path d="M' + (x - R * 0.9) + ' ' + (headCy - R * 0.14) +
-        ' C ' + (x - R * 0.92) + ' ' + (headCy - R * 1.14) + ' ' + (x + R * 0.92) + ' ' + (headCy - R * 1.14) + ' ' + (x + R * 0.9) + ' ' + (headCy - R * 0.14) +
-        ' C ' + (x + R * 0.62) + ' ' + (headCy - R * 0.74) + ' ' + (x - R * 0.62) + ' ' + (headCy - R * 0.74) + ' ' + (x - R * 0.9) + ' ' + (headCy - R * 0.14) + ' Z" fill="' + hair + '"/>';
-    }
-
-    if (o.rim) {
-      s += '<path d="M' + (x + shW * 0.98) + ' ' + (shY + h * 0.016) +
-        ' L ' + (x + shW * 0.9) + ' ' + hem +
-        '" stroke="' + o.rim + '" stroke-width="' + (h * 0.008) + '" opacity=".32" fill="none"/>';
-      s += '<path d="M' + (x + R * 0.82) + ' ' + (headCy - R * 0.66) + ' C ' + (x + R * 0.98) + ' ' + (headCy - R * 0.18) + ' ' + (x + R * 0.92) + ' ' + (headCy + R * 0.42) + ' ' + (x + R * 0.62) + ' ' + (headCy + R * 0.86) +
-        '" stroke="' + o.rim + '" stroke-width="' + (R * 0.13) + '" opacity=".45" fill="none"/>';
-    }
-
-    if (o.guitar) {
-      var gx = x + h * 0.055;
-      var gy = base - h * 0.375;
-      s += '<g transform="rotate(-30 ' + gx + ' ' + gy + ')">' +
-        '<rect x="' + (gx - h * 0.016) + '" y="' + (gy - h * 0.44) + '" width="' + (h * 0.032) + '" height="' + (h * 0.4) + '" fill="#3d2718"/>' +
-        '<rect x="' + (gx - h * 0.024) + '" y="' + (gy - h * 0.52) + '" width="' + (h * 0.048) + '" height="' + (h * 0.1) + '" rx="2" fill="#241812"/>' +
-        '<ellipse cx="' + gx + '" cy="' + (gy - h * 0.055) + '" rx="' + (h * 0.062) + '" ry="' + (h * 0.045) + '" fill="#a85c31"/>' +
-        '<ellipse cx="' + gx + '" cy="' + (gy + h * 0.02) + '" rx="' + (h * 0.092) + '" ry="' + (h * 0.072) + '" fill="#b9683a"/>' +
-        '<circle cx="' + gx + '" cy="' + (gy - h * 0.005) + '" r="' + (h * 0.026) + '" fill="#2a1a12"/>' +
-        '<circle cx="' + gx + '" cy="' + (gy - h * 0.005) + '" r="' + (h * 0.026) + '" fill="none" stroke="#d99a63" stroke-width="' + (h * 0.006) + '"/>' +
-        '</g>';
-    }
-    return s;
-  }
-
-  /* -----------------------------------------------------------------------
-     3. Szenen (Vektorgrafik, Ebenen tragen ihre Entfernung in Metern)
-     ----------------------------------------------------------------------- */
-
-  var SVG_OPEN = '<svg viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">';
-
-  function scenePortrait() {
-    return SVG_OPEN +
-      '<defs>' +
-      '<linearGradient id="pSky" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#7597a6"/><stop offset=".5" stop-color="#a3b6a4"/><stop offset="1" stop-color="#cfc7a4"/>' +
-      '</linearGradient>' +
-      '<linearGradient id="pGrass" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#66744e"/><stop offset=".5" stop-color="#455437"/><stop offset="1" stop-color="#28321f"/>' +
-      '</linearGradient>' +
-      '</defs>' +
-      '<g class="layer" data-dist="9999">' +
-      '<rect width="1000" height="640" fill="url(#pSky)"/>' +
-      '<ellipse cx="200" cy="80" rx="260" ry="80" fill="#ffffff" opacity=".22"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="14">' +
-      '<path d="M0 336 q100 -30 200 -12 t200 -6 t200 10 t200 -8 t200 6 v130 H0Z" fill="#587a56" opacity=".95"/>' +
-      '<path d="M0 358 q140 -18 260 0 t240 -8 t240 12 t260 -4 v112 H0Z" fill="#42663f" opacity=".65"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="6.5">' +
-      '<rect x="246" y="206" width="16" height="220" fill="#3f4b36"/>' +
-      '<ellipse cx="254" cy="186" rx="104" ry="92" fill="#2e4a2c"/>' +
-      '<ellipse cx="312" cy="240" rx="66" ry="54" fill="#24401f" opacity=".92"/>' +
-      '<rect x="796" y="220" width="14" height="206" fill="#3f4b36"/>' +
-      '<ellipse cx="803" cy="200" rx="92" ry="82" fill="#2a4728"/>' +
-      '<circle cx="628" cy="232" r="36" fill="#f6e2bd" opacity=".4"/>' +
-      '<circle cx="690" cy="286" r="21" fill="#ecc9bd" opacity=".36"/>' +
-      '<circle cx="176" cy="268" r="26" fill="#f7e6c8" opacity=".3"/>' +
-      '<circle cx="902" cy="178" r="31" fill="#f3ddb8" opacity=".28"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="5">' +
-      '<rect x="150" y="366" width="9" height="82" fill="#6a6450"/>' +
-      '<rect x="336" y="372" width="9" height="76" fill="#6a6450"/>' +
-      '<rect x="512" y="368" width="9" height="80" fill="#6a6450"/>' +
-      '<rect x="688" y="374" width="9" height="74" fill="#6a6450"/>' +
-      '<rect x="858" y="370" width="9" height="78" fill="#6a6450"/>' +
-      '<rect x="140" y="392" width="740" height="6" fill="#7a7259"/>' +
-      '<rect x="140" y="418" width="740" height="4" fill="#6b654f"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="3.6">' +
-      '<path d="M0 424 h1000 v216 H0Z" fill="url(#pGrass)"/>' +
-      '<path d="M0 452 q180 -14 340 -2 t320 -6 t340 8 v16 H0Z" fill="#5b6a47" opacity=".55"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="2.0" data-subject="1">' +
-      frontal({ x: 562, base: 606, h: 380, skin: '#e8b795', hair: '#3a2721', style: 'bob', cloth: '#a34a2e', coat: 0.13, pose: 'stand', lip: '#9c4f4a' }) +
-      '</g>' +
-      '<g class="layer" data-dist="0.7">' +
-      '<path d="M-10 640 C 26 556 68 518 130 494 C 110 556 84 598 54 640 Z" fill="#131b14"/>' +
-      '<ellipse cx="34" cy="614" rx="122" ry="66" fill="#162017"/>' +
-      '<path d="M1010 640 C 982 560 952 520 902 500 C 930 570 962 604 990 640 Z" fill="#121a13"/>' +
-      '<ellipse cx="984" cy="622" rx="112" ry="58" fill="#141d15"/>' +
-      '</g>' +
-      '</svg>';
-  }
-
-  function sceneGroup() {
-    return SVG_OPEN +
-      '<defs>' +
-      '<linearGradient id="gWall" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#9a9284"/><stop offset=".62" stop-color="#7b7462"/><stop offset="1" stop-color="#514b3d"/>' +
-      '</linearGradient>' +
-      '<radialGradient id="gSoft" cx=".5" cy=".5" r=".5">' +
-      '<stop offset="0" stop-color="#fffaf0" stop-opacity=".95"/><stop offset="1" stop-color="#fffaf0" stop-opacity="0"/>' +
-      '</radialGradient>' +
-      '</defs>' +
-      '<g class="layer" data-dist="9999">' +
-      '<rect width="1000" height="640" fill="url(#gWall)"/>' +
-      '<ellipse cx="500" cy="180" rx="420" ry="180" fill="#ffffff" opacity=".07"/>' +
-      '<rect x="0" y="470" width="1000" height="170" fill="#6d6757"/>' +
-      '<rect x="0" y="470" width="1000" height="6" fill="#8d8574"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="7">' +
-      '<ellipse cx="852" cy="196" rx="150" ry="130" fill="url(#gSoft)" opacity=".55"/>' +
-      '<rect x="806" y="150" width="92" height="112" rx="4" fill="#fdf7ea" opacity=".9"/>' +
-      '<rect x="856" y="262" width="6" height="330" fill="#2f2c26"/>' +
-      '<path d="M812 592 L900 592" stroke="#2f2c26" stroke-width="5"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="2.6">' +
-      frontal({ x: 372, base: 596, h: 332, skin: '#d9a480', hair: '#2f2119', style: 'short', cloth: '#2b3a55', pose: 'stand', shadowOpacity: 0.18 }) +
-      '</g>' +
-      '<g class="layer" data-dist="3.0" data-subject="1">' +
-      frontal({ x: 500, base: 596, h: 324, skin: '#8a5c3f', hair: '#1e1712', style: 'bun', cloth: '#b8863c', pose: 'stand', shadowOpacity: 0.18 }) +
-      '</g>' +
-      '<g class="layer" data-dist="3.4">' +
-      frontal({ x: 628, base: 594, h: 318, skin: '#e2b192', hair: '#8a5a2e', style: 'long', cloth: '#5c3550', pose: 'stand', shadowOpacity: 0.18 }) +
-      '</g>' +
-      '</svg>';
-  }
-
-  function sceneEvent() {
-    return SVG_OPEN +
-      '<defs>' +
-      '<radialGradient id="cA" cx=".5" cy=".5" r=".5">' +
-      '<stop offset="0" stop-color="#ffb46a" stop-opacity=".9"/><stop offset=".45" stop-color="#ff8a3d" stop-opacity=".3"/><stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/>' +
-      '</radialGradient>' +
-      '<radialGradient id="cB" cx=".5" cy=".5" r=".5">' +
-      '<stop offset="0" stop-color="#ff6fa8" stop-opacity=".85"/><stop offset=".45" stop-color="#d94c8b" stop-opacity=".3"/><stop offset="1" stop-color="#d94c8b" stop-opacity="0"/>' +
-      '</radialGradient>' +
-      '<linearGradient id="cFloor" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#1a1420"/><stop offset="1" stop-color="#07050b"/>' +
-      '</linearGradient>' +
-      '</defs>' +
-      '<g class="layer" data-dist="9999">' +
-      '<rect width="1000" height="640" fill="#0a0810"/>' +
-      '<ellipse cx="170" cy="150" rx="230" ry="160" fill="url(#cA)" opacity=".5"/>' +
-      '<ellipse cx="830" cy="130" rx="210" ry="155" fill="url(#cB)" opacity=".42"/>' +
-      '<path d="M0 460 h1000 v180 H0Z" fill="url(#cFloor)"/>' +
-      '<path d="M470 -30 L352 640 L600 640 Z" fill="#ffcf9b" opacity=".06"/>' +
-      '<path d="M470 -30 L416 640 L524 640 Z" fill="#ffe1b8" opacity=".05"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="9">' +
-      '<rect x="52" y="400" width="132" height="220" rx="4" fill="#0f0c16"/>' +
-      '<ellipse cx="118" cy="402" rx="66" ry="13" fill="#1c1624"/>' +
-      '<rect x="800" y="430" width="150" height="190" rx="4" fill="#120e1a"/>' +
-      '<circle cx="150" cy="240" r="14" fill="#ffd8a8" opacity=".7"/>' +
-      '<circle cx="236" cy="196" r="9" fill="#ffc98f" opacity=".55"/>' +
-      '<circle cx="690" cy="216" r="11" fill="#f7b7cd" opacity=".5"/>' +
-      '<circle cx="806" cy="262" r="16" fill="#ffd8a8" opacity=".45"/>' +
-      '<circle cx="906" cy="182" r="8" fill="#ffd0e0" opacity=".45"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="6">' +
-      '<ellipse cx="762" cy="540" rx="86" ry="16" fill="#0a0710"/>' +
-      '<rect x="700" y="474" width="124" height="54" rx="6" fill="#141019"/>' +
-      '<ellipse cx="762" cy="474" rx="62" ry="12" fill="#1e1828"/>' +
-      '<path d="M700 476 L690 384" stroke="#c2b197" stroke-width="3"/>' +
-      '<ellipse cx="686" cy="378" rx="26" ry="7" fill="#d8c39a" opacity=".75" transform="rotate(-14 686 378)"/>' +
-      '<path d="M826 480 L846 400" stroke="#9c8f7c" stroke-width="2.5"/>' +
-      '<ellipse cx="852" cy="394" rx="22" ry="6" fill="#cdb98f" opacity=".6" transform="rotate(16 852 394)"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="3.2" data-subject="1">' +
-      frontal({ x: 470, base: 600, h: 300, skin: '#d99b6e', hair: '#1d1410', style: 'short', cloth: '#171018', legs: '#12101a', pose: 'play', guitar: true, rim: '#ffb27a', shadowColor: '#000', shadowOpacity: 0.5, lip: '#8a4a42' }) +
-      '<path d="M660 640 L660 344" stroke="#1b1727" stroke-width="5"/>' +
-      '<path d="M660 350 L620 322" stroke="#1b1727" stroke-width="5"/>' +
-      '<ellipse cx="614" cy="318" rx="7" ry="10" fill="#2a2436" transform="rotate(-34 614 318)"/>' +
-      '<ellipse cx="612" cy="315" rx="4" ry="5" fill="#6b6480" opacity=".8"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="1.4">' +
-      '<path d="M-24 640 v-34 q56 -54 118 -12 q48 -52 110 -14 q42 -48 104 -12 q56 -54 116 -10 q50 -48 112 -14 q58 -50 118 -8 q48 -44 110 -12 q58 -46 116 -8 v158 Z" fill="#05050b"/>' +
-      '<circle cx="86" cy="556" r="32" fill="#04040a"/>' +
-      '<circle cx="300" cy="568" r="30" fill="#04040a"/>' +
-      '<circle cx="622" cy="560" r="31" fill="#04040a"/>' +
-      '<circle cx="880" cy="570" r="29" fill="#04040a"/>' +
-      '</g>' +
-      '</svg>';
-  }
-
-  function sceneSport() {
-    return SVG_OPEN +
-      '<defs>' +
-      '<linearGradient id="sSky" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#5f8fb8"/><stop offset=".75" stop-color="#a9c4d6"/><stop offset="1" stop-color="#d9e2e4"/>' +
-      '</linearGradient>' +
-      '<linearGradient id="sTrack" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#a45a44"/><stop offset="1" stop-color="#7a3d2e"/>' +
-      '</linearGradient>' +
-      '</defs>' +
-      '<g class="layer" data-dist="9999">' +
-      '<rect width="1000" height="640" fill="url(#sSky)"/>' +
-      '<circle cx="820" cy="90" r="54" fill="#fff6dc" opacity=".55"/>' +
-      '<path d="M0 300 h1000 v52 H0Z" fill="#3c4450"/>' +
-      '<path d="M0 300 q50 -26 100 0 t100 0 t100 0 t100 0 t100 0 t100 0 t100 0 t100 0 t100 0 t100 0 v52 H0Z" fill="#4a535f"/>' +
-      '<rect x="0" y="352" width="1000" height="26" fill="#6d7784"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="30">' +
-      '<rect x="0" y="378" width="1000" height="42" fill="#5c7a4a"/>' +
-      '<path d="M0 420 h1000 v220 H0Z" fill="url(#sTrack)"/>' +
-      '<path d="M0 452 h1000" stroke="#e8ded2" stroke-width="3" opacity=".55"/>' +
-      '<path d="M0 520 h1000" stroke="#e8ded2" stroke-width="4" opacity=".5"/>' +
-      '<path d="M0 596 h1000" stroke="#e8ded2" stroke-width="5" opacity=".45"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="12">' +
-      '<rect x="0" y="424" width="1000" height="6" fill="#c9b9a6" opacity=".5"/>' +
-      '<rect x="330" y="428" width="10" height="46" fill="#e6e0d2" opacity=".7"/>' +
-      '<rect x="690" y="428" width="10" height="46" fill="#e6e0d2" opacity=".7"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="8" data-subject="1">' +
-      frontal({ x: 486, base: 566, h: 214, skin: '#c98a5e', hair: '#20160f', style: 'short', cloth: '#2f6fb0', legs: '#1d2733', pose: 'stride', shadowColor: '#2a180f', shadowOpacity: 0.3, lip: '#8c4a44' }) +
-      '</g>' +
-      '<g class="layer" data-dist="2.2">' +
-      '<path d="M0 640 h1000 v-42 q-250 -18 -500 0 t-500 -6 Z" fill="#3a1f18" opacity=".55"/>' +
-      '</g>' +
-      '</svg>';
-  }
-
-  function sceneDance() {
-    return SVG_OPEN +
-      '<defs>' +
-      '<radialGradient id="dPink" cx=".5" cy=".5" r=".5">' +
-      '<stop offset="0" stop-color="#ff5ea8" stop-opacity=".85"/><stop offset="1" stop-color="#ff5ea8" stop-opacity="0"/>' +
-      '</radialGradient>' +
-      '<radialGradient id="dCyan" cx=".5" cy=".5" r=".5">' +
-      '<stop offset="0" stop-color="#4fd6e8" stop-opacity=".8"/><stop offset="1" stop-color="#4fd6e8" stop-opacity="0"/>' +
-      '</radialGradient>' +
-      '<linearGradient id="dFloor" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#241a2e"/><stop offset="1" stop-color="#08060c"/>' +
-      '</linearGradient>' +
-      '</defs>' +
-      '<g class="layer" data-dist="9999">' +
-      '<rect width="1000" height="640" fill="#08060e"/>' +
-      '<ellipse cx="230" cy="170" rx="260" ry="190" fill="url(#dPink)" opacity=".55"/>' +
-      '<ellipse cx="790" cy="140" rx="240" ry="180" fill="url(#dCyan)" opacity=".45"/>' +
-      '<path d="M0 470 h1000 v170 H0Z" fill="url(#dFloor)"/>' +
-      '<path d="M0 470 h1000 v10 H0Z" fill="#3a2a44" opacity=".7"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="9">' +
-      '<rect x="60" y="286" width="150" height="184" rx="4" fill="#120c18"/>' +
-      '<circle cx="135" cy="378" r="30" fill="#2a1a30"/>' +
-      '<rect x="790" y="300" width="140" height="170" rx="4" fill="#12101a"/>' +
-      '<circle cx="860" cy="386" r="28" fill="#1d2230"/>' +
-      '<circle cx="330" cy="212" r="16" fill="#ff8ec2" opacity=".5"/>' +
-      '<circle cx="620" cy="188" r="13" fill="#7ee3f0" opacity=".45"/>' +
-      '<circle cx="470" cy="150" r="9" fill="#ffd6e8" opacity=".5"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="7">' +
-      '<path d="M40 470 q40 -60 90 -6 q44 -56 92 -4 q40 -52 90 -6 q46 -58 96 -4 q42 -50 92 -6 q44 -54 96 -2 q40 -48 90 -6 q46 -52 96 -4 v44 H40 Z" fill="#0d0913" opacity=".9"/>' +
-      '<circle cx="120" cy="392" r="26" fill="#0c0811"/>' +
-      '<circle cx="300" cy="386" r="24" fill="#0c0811"/>' +
-      '<circle cx="760" cy="390" r="25" fill="#0c0811"/>' +
-      '<circle cx="920" cy="396" r="23" fill="#0c0811"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="3.5" data-subject="1">' +
-      frontal({ x: 520, base: 592, h: 286, skin: '#8a5a3c', hair: '#140f0c', style: 'long', cloth: '#2c2038', legs: '#1a1220', pose: 'dance', rim: '#ff5ea8', shadowColor: '#000', shadowOpacity: 0.45, lip: '#7d3f3c' }) +
-      '<path d="M520 592 q-90 22 -150 48" stroke="#ff5ea8" stroke-width="1.5" opacity=".18" fill="none"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="1.6">' +
-      '<circle cx="90" cy="612" r="46" fill="#05040a"/>' +
-      '<circle cx="250" cy="634" r="38" fill="#05040a"/>' +
-      '<path d="M0 640 v-30 q90 -26 180 -6 t180 -12 t180 -6 t180 -8 v62 Z" fill="#05040a"/>' +
-      '</g>' +
-      '</svg>';
-  }
-
-  function sceneStreet() {
-    return SVG_OPEN +
-      '<defs>' +
-      '<linearGradient id="nSky" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#243052"/><stop offset=".6" stop-color="#4a5378"/><stop offset="1" stop-color="#8a7f92"/>' +
-      '</linearGradient>' +
-      '<linearGradient id="nRoad" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0" stop-color="#3a3540"/><stop offset="1" stop-color="#14121a"/>' +
-      '</linearGradient>' +
-      '<radialGradient id="nLamp" cx=".5" cy=".5" r=".5">' +
-      '<stop offset="0" stop-color="#ffd9a0" stop-opacity=".85"/><stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/>' +
-      '</radialGradient>' +
-      '</defs>' +
-      '<g class="layer" data-dist="9999">' +
-      '<rect width="1000" height="640" fill="url(#nSky)"/>' +
-      '<rect x="0" y="250" width="230" height="230" fill="#232433"/>' +
-      '<rect x="770" y="210" width="230" height="270" fill="#1e1f2c"/>' +
-      '<rect x="230" y="300" width="120" height="180" fill="#1b1c28"/>' +
-      '<rect x="660" y="286" width="110" height="194" fill="#191a25"/>' +
-      '<rect x="248" y="318" width="18" height="24" fill="#f0c483" opacity=".55"/>' +
-      '<rect x="286" y="318" width="18" height="24" fill="#f0c483" opacity=".3"/>' +
-      '<rect x="248" y="366" width="18" height="24" fill="#f0c483" opacity=".35"/>' +
-      '<rect x="800" y="240" width="20" height="26" fill="#f7d9a8" opacity=".5"/>' +
-      '<rect x="840" y="240" width="20" height="26" fill="#f7d9a8" opacity=".28"/>' +
-      '<rect x="800" y="292" width="20" height="26" fill="#f7d9a8" opacity=".32"/>' +
-      '<rect x="688" y="310" width="16" height="22" fill="#f7d9a8" opacity=".3"/>' +
-      '<rect x="0" y="466" width="1000" height="174" fill="url(#nRoad)"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="16">' +
-      '<ellipse cx="690" cy="286" rx="180" ry="170" fill="url(#nLamp)" opacity=".5"/>' +
-      '<rect x="684" y="250" width="7" height="240" fill="#2b2a33"/>' +
-      '<path d="M690 252 q0 -24 30 -24" stroke="#2b2a33" stroke-width="7" fill="none" stroke-linecap="round"/>' +
-      '<ellipse cx="722" cy="228" rx="18" ry="8" fill="#ffe1b0"/>' +
-      '<ellipse cx="700" cy="486" rx="130" ry="18" fill="#ffd9a0" opacity=".13"/>' +
-      '<rect x="150" y="430" width="110" height="40" rx="8" fill="#1a1b26"/>' +
-      '<circle cx="180" cy="470" r="10" fill="#0f1018"/>' +
-      '<circle cx="234" cy="470" r="10" fill="#0f1018"/>' +
-      '<rect x="152" y="440" width="16" height="8" rx="3" fill="#e05c6b" opacity=".8"/>' +
-      '</g>' +
-      '<g class="layer" data-dist="4.5" data-subject="1">' +
-      frontal({ x: 500, base: 578, h: 252, skin: '#d8a888', hair: '#241a14', style: 'short', cloth: '#2c3446', legs: '#1d222c', coat: 0.12, pose: 'walk', rim: '#9fb6d8', shadowColor: '#000', shadowOpacity: 0.35, lip: '#8c4f4a' }) +
-      '</g>' +
-      '<g class="layer" data-dist="1.8">' +
-      '<path d="M0 640 v-26 q120 -22 250 -6 t250 -12 t250 -4 t250 -6 v54 Z" fill="#0b0910" opacity=".85"/>' +
-      '<rect x="0" y="600" width="1000" height="4" fill="#5a5464" opacity=".35"/>' +
-      '</g>' +
-      '</svg>';
-  }
-
-  var SCENE_SVG = {
-    portrait: scenePortrait(),
-    group: sceneGroup(),
-    event: sceneEvent(),
-    sport: sceneSport(),
-    dance: sceneDance(),
-    street: sceneStreet()
-  };
-
-  /* -----------------------------------------------------------------------
-     4. Szenario-Definitionen
-     ----------------------------------------------------------------------- */
-
-  var SCENARIOS = {
-    portrait: {
-      id: 'portrait',
-      name: 'Porträt im Garten',
-      light: 'Tageslicht, offener Schatten',
-      ev: 11, // EV100 der Szene
-      subject: 2.0, // m
-      motion: 0.05, // m/s Querbewegung des Motivs
-      af: [{ x: 562, y: 252 }],
-      afW: 66,
-      frame: [562, 292],
-      fit: 190,
-      base: { lens: 'portrait', focal: 85, aperture: 2.8, shutter: 500, iso: 200, focus: 2.0 }
-    },
-    group: {
-      id: 'group',
-      name: 'Gruppe im Studio',
-      light: 'Studiolicht, weiche Schatten',
-      ev: 10,
-      subject: 3.0,
-      motion: 0.02,
-      af: [{ x: 372, y: 297 }, { x: 500, y: 298 }, { x: 628, y: 300 }],
-      afW: 60,
-      frame: [500, 375],
-      fit: 300,
-      base: { lens: 'fifty', focal: 50, aperture: 8, shutter: 125, iso: 800, focus: 3.0 }
-    },
-    event: {
-      id: 'event',
-      name: 'Konzert im Club',
-      light: 'Bühnenlicht, dunkler Raum',
-      ev: 5.5,
-      subject: 3.2,
-      motion: 0.35,
-      af: [{ x: 470, y: 320 }],
-      afW: 52,
-      frame: [472, 400],
-      fit: 262,
-      base: { lens: 'portrait', focal: 85, aperture: 1.8, shutter: 500, iso: 3200, focus: 3.2 }
-    },
-    dance: {
-      id: 'dance',
-      name: 'Tanzfläche',
-      light: 'Neonlicht, sehr dunkel',
-      ev: 4.5,
-      subject: 3.5,
-      motion: 1.6,
-      af: [{ x: 520, y: 325 }],
-      afW: 50,
-      frame: [520, 396],
-      fit: 282,
-      base: { lens: 'portrait', focal: 85, aperture: 1.8, shutter: 250, iso: 3200, focus: 3.5 }
-    },
-    sport: {
-      id: 'sport',
-      name: 'Sprint auf der Bahn',
-      light: 'Hartes Mittagslicht',
-      ev: 14,
-      subject: 8.0,
-      motion: 6.5,
-      af: [{ x: 486, y: 367 }],
-      afW: 38,
-      frame: [488, 430],
-      fit: 300,
-      base: { lens: 'tele', focal: 70, aperture: 4, shutter: 4000, iso: 400, focus: 8.0 }
-    },
-    street: {
-      id: 'street',
-      name: 'Abendstraße',
-      light: 'Blaue Stunde, Straßenlaterne',
-      ev: 6,
-      subject: 4.5,
-      motion: 0.15,
-      af: [{ x: 500, y: 343 }],
-      afW: 44,
-      frame: [500, 425],
-      fit: 285,
-      base: { lens: 'fifty', focal: 50, aperture: 2.8, shutter: 125, iso: 1600, focus: 4.5 }
-    }
-  };
-
-  /* -----------------------------------------------------------------------
-     5. Lernaufträge
-     ----------------------------------------------------------------------- */
-
-  var TASKS = [
-    {
-      id: 't1',
-      scenario: 'portrait',
-      kicker: 'Auftrag 01 · Porträt',
-      title: 'Freistellen im Garten',
-      brief:
-        'Deine Kommilitonin steht zwei Meter entfernt, dahinter Büsche und ein heller Himmel. Der Hintergrund soll weich werden — die Augen müssen trotzdem sitzen.',
-      setup: { lens: 'portrait', focal: 85, aperture: 4, shutter: 125, iso: 400, focus: 2.0 },
-      checks: [
-        { label: 'Hintergrund weich: Schärfentiefe unter 80 cm', test: function (c) { return c.dof < 800; } },
-        { label: 'Augen scharf: Fokus höchstens 25 cm vom Motiv', test: function (c) { return Math.abs(c.s - c.subject) <= 250; } },
-        { label: 'Belichtung im Rahmen (± 0,7 EV)', test: function (c) { return Math.abs(c.ev) <= 0.7; } },
-        { label: 'Rauschen begrenzt: ISO 1600 oder weniger', test: function (c) { return c.iso <= 1600; } }
-      ],
-      hint: 'Weite Blende trennt den Hintergrund. Schau auf die Schärfentiefe, nicht nur auf die Blendenzahl.'
-    },
-    {
-      id: 't2',
-      scenario: 'group',
-      kicker: 'Auftrag 02 · Shooting',
-      title: 'Gruppe komplett scharf',
-      brief:
-        'Drei Personen stehen leicht versetzt vor dem Hintergrund. Alle drei Gesichter müssen scharf sein — die vorderste steht bei 2,6 m, die hinterste bei 3,4 m.',
-      setup: { lens: 'fifty', focal: 50, aperture: 1.8, shutter: 500, iso: 100, focus: 3.0 },
-      checks: [
-        { label: 'Nahpunkt bei 2,55 m oder näher', test: function (c) { return c.near <= 2550; } },
-        { label: 'Fernpunkt bei 3,45 m oder weiter', test: function (c) { return c.far >= 3450; } },
-        { label: 'Belichtung im Rahmen (± 0,7 EV)', test: function (c) { return Math.abs(c.ev) <= 0.7; } }
-      ],
-      hint: 'Für mehrere Ebenen brauchst du eine kleine Blende — und genug Licht, um sie zu bezahlen.'
-    },
-    {
-      id: 't3',
-      scenario: 'event',
-      kicker: 'Auftrag 03 · Konzert',
-      title: 'Konzert bei wenig Licht',
-      brief:
-        'Der Raum ist dunkel, nur die Bühne ist ausgeleuchtet. Die Gitarristin bewegt sich — du brauchst Licht und eine kurze Verschlusszeit gleichzeitig.',
-      setup: { lens: 'kit', focal: 50, aperture: 7.1, shutter: 60, iso: 800, focus: 3.2 },
-      checks: [
-        { label: 'Belichtung im Rahmen (± 0,7 EV)', test: function (c) { return Math.abs(c.ev) <= 0.7; } },
-        { label: 'Verschlusszeit 1/250 s oder kürzer', test: function (c) { return c.t <= 1 / 250 + 1e-6; } },
-        { label: 'ISO höchstens 6400 (Rauschen im Zaum)', test: function (c) { return c.iso <= 6400; } },
-        { label: 'Motiv scharf: Fokus ± 40 cm', test: function (c) { return Math.abs(c.s - c.subject) <= 400; } }
-      ],
-      hint: 'Hier retten nur drei Dinge: offene Blende, hohe ISO und eine Zeit, die die Bewegung stoppt.'
-    },
-    {
-      id: 't4',
-      scenario: 'sport',
-      kicker: 'Auftrag 04 · Sport',
-      title: 'Sprint einfrieren',
-      brief:
-        'Ein 100-m-Lauf im Mittagslicht, du stehst am Bahnrand. Die Läuferin kommt frontal auf dich zu — die Beine dürfen keine Spur ziehen, das Gesicht muss sitzen.',
-      setup: { lens: 'tele', focal: 70, aperture: 2.8, shutter: 125, iso: 200, focus: 8.0 },
-      checks: [
-        { label: 'Verschlusszeit 1/1000 s oder kürzer', test: function (c) { return c.t <= 1 / 1000 + 1e-6; } },
-        { label: 'Belichtung im Rahmen (± 0,7 EV)', test: function (c) { return Math.abs(c.ev) <= 0.7; } },
-        { label: 'ISO höchstens 800', test: function (c) { return c.iso <= 800; } },
-        { label: 'Motiv scharf: Fokus ± 60 cm', test: function (c) { return Math.abs(c.s - c.subject) <= 600; } }
-      ],
-      hint: 'Hartes Sonnenlicht ist dein Verbündeter: Du kannst die Blende schließen und trotzdem kurz belichten.'
-    },
-    {
-      id: 't5',
-      scenario: 'dance',
-      kicker: 'Auftrag 05 · Nacht',
-      title: 'Tanzfläche im Neonlicht',
-      brief:
-        'Bewegung, Gegenlicht, kaum Licht. Die Tänzerin dreht sich — du willst den Moment, nicht die Bewegungsspur, und du willst es nicht auseinanderrauschen.',
-      setup: { lens: 'portrait', focal: 85, aperture: 4, shutter: 125, iso: 1600, focus: 3.5 },
-      checks: [
-        { label: 'Verschlusszeit 1/500 s oder kürzer', test: function (c) { return c.t <= 1 / 500 + 1e-6; } },
-        { label: 'Belichtung im Rahmen (± 0,7 EV)', test: function (c) { return Math.abs(c.ev) <= 0.7; } },
-        { label: 'ISO höchstens 6400', test: function (c) { return c.iso <= 6400; } },
-        { label: 'Motiv scharf: Fokus ± 50 cm', test: function (c) { return Math.abs(c.s - c.subject) <= 500; } }
-      ],
-      hint: 'Ganz offene Blende ist hier keine Frage des Geschmacks, sondern die einzige Möglichkeit.'
-    },
-    {
-      id: 't6',
-      scenario: 'street',
-      kicker: 'Auftrag 06 · Straße',
-      title: 'Abendstraße aus der Hand',
-      brief:
-        'Blaue Stunde, eine Laterne, eine Person im Gehen. Du hast kein Stativ dabei — das Bild soll trotzdem nicht verwackeln.',
-      setup: { lens: 'fifty', focal: 50, aperture: 2.8, shutter: 15, iso: 1600, focus: 4.5 },
-      checks: [
-        { label: 'Verwacklung vermeiden: 1/60 s oder kürzer', test: function (c) { return c.t <= 1 / 60 + 1e-6; } },
-        { label: 'Belichtung im Rahmen (± 0,7 EV)', test: function (c) { return Math.abs(c.ev) <= 0.7; } },
-        { label: 'ISO höchstens 3200', test: function (c) { return c.iso <= 3200; } },
-        { label: 'Motiv scharf: Fokus ± 50 cm', test: function (c) { return Math.abs(c.s - c.subject) <= 500; } }
-      ],
-      hint: 'Aus der Hand gilt: Verschlusszeit mindestens 1/Brennweite. Der Rest ist ISO.'
-    }
-  ];
-
-  /* -----------------------------------------------------------------------
-     6. Zustand
-     ----------------------------------------------------------------------- */
-
-  var state = {
-    scenario: 'portrait',
-    camera: 'r6m2',
-    isoExt: false,
-    lens: 'portrait',
-    focalIdx: 0,
-    apIdx: 0,
-    shIdx: 0,
-    isoIdx: 0,
-    focus: 2.0,
-    grid: false,
-    tripod: false,
-    zoom: false,
-    taskId: null
-  };
-
-  var solved = {};
-  var layers = []; // { dist, blur }
-
-  /* -----------------------------------------------------------------------
-     7. Helfer
-     ----------------------------------------------------------------------- */
-
-  var $ = function (id) { return document.getElementById(id); };
-
-  function comma(n) { return String(n).replace('.', ','); }
-
-  function fmtAperture(n) {
-    return 'f/' + (Number.isInteger(n) ? String(n) : n.toFixed(1).replace('.', ','));
-  }
-
-  function fmtShutter(t) {
-    if (t >= 1) return comma(t) + ' s';
-    return '1/' + Math.round(1 / t);
-  }
-
-  function fmtDist(mm) {
-    if (!isFinite(mm)) return '∞';
-    if (mm < 1000) return comma(Math.max(1, Math.round(mm / 10))) + ' cm';
-    if (mm < 10000) return comma((mm / 1000).toFixed(2)) + ' m';
-    return comma((mm / 1000).toFixed(1)) + ' m';
-  }
-
-  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
-
-  function maxApertureFor(lens, focal) {
-    if (lens.stops.length === 1) return lens.wide;
-    var t = (focal - lens.stops[0]) / (lens.stops[lens.stops.length - 1] - lens.stops[0]);
-    t = clamp(t, 0, 1);
-    // Öffnung fällt mit der Brennweite (logarithmisch interpoliert)
-    return lens.wide * Math.pow(lens.tele / lens.wide, t);
-  }
-
-  function camera() { return CAMERAS[state.camera]; }
-
-  function sensorFor(cam) {
-    var base = SENSORS[cam.sensor || 'ff'];
-    if (cam.sensor) return base;
-    return { id: 'ff', label: 'Vollformat', dim: comma(cam.w) + ' × 24 mm', w: cam.w, h: 24, coc: base.coc };
-  }
-
-  function availableShutters() {
-    var cam = camera();
-    var max = Math.max(cam.shMax, cam.shMaxE || 0);
-    return SHUTTERS.filter(function (v) { return v <= max; });
-  }
-
-  function availableIsos() {
-    var cam = camera();
-    var list = ISOS.filter(function (v) { return v <= cam.isoMax; });
-    if (state.isoExt) {
-      cam.isoH.forEach(function (v) { if (list.indexOf(v) < 0) list.push(v); });
-    }
-    return list;
-  }
-
-  function currentShutterDen() { var a = availableShutters(); return a[clamp(state.shIdx, 0, a.length - 1)]; }
-  function currentIso() { var a = availableIsos(); return a[clamp(state.isoIdx, 0, a.length - 1)]; }
-
-  function fmtIso(v) {
-    return v >= 10000 ? String(v).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f') : String(v);
-  }
-
-  function availableApertures() {
-    var lens = LENSES[state.lens];
-    var focal = lens.stops[state.focalIdx];
-    var maxN = maxApertureFor(lens, focal);
-    var list = APERTURES.filter(function (n) { return n >= maxN - 0.001; });
-    if (!list.length) list = [APERTURES[0]];
-    return list;
-  }
-
-  /* -----------------------------------------------------------------------
-     8. Physik
-     ----------------------------------------------------------------------- */
-
-  function optics() {
-    var cam = camera();
-    var sensor = sensorFor(cam);
-    var lens = LENSES[state.lens];
-    var f = lens.stops[state.focalIdx]; // mm
-    var N = availableApertures()[Math.min(state.apIdx, availableApertures().length - 1)];
-    var t = 1 / currentShutterDen();     // s
-    var iso = currentIso();
-    var s = state.focus * 1000;          // mm
-    var c = sensor.coc;                  // mm
-
-    var H = (f * f) / (N * c) + f;       // Hyperfokaldistanz
-    var near = (s * (H - f)) / (H + s - 2 * f);
-    var far = s < H ? (s * (H - f)) / (H - s) : Infinity;
-    var dof = far - near;
-
-    return { cam: cam, sensor: sensor, lens: lens, f: f, N: N, t: t, iso: iso, s: s, H: H, near: near, far: far, dof: dof };
-  }
-
-  function cocMM(f, N, s, d) {
-    if (!isFinite(d)) return (f * f) / (N * s);
-    if (d === s) return 0;
-    return ((f * f) / N) * Math.abs(d - s) / (d * (s - f));
-  }
-
-  function blurUnits(f, N, s, d, sensorW) {
-    var mm = cocMM(f, N, s, d);
-    return clamp((mm / sensorW) * 1000, 0, 95);
-  }
-
-  function exposure(o) {
-    var scene = SCENARIOS[state.scenario];
-    // > 0: mehr Licht als nötig (zu hell), < 0: zu dunkel
-    var ev = scene.ev - (Math.log2((o.N * o.N) / o.t) - Math.log2(o.iso / 100));
-    return ev;
-  }
-
-  function motionAmount(o) {
-    var scene = SCENARIOS[state.scenario];
-    var unitsPerRad = (1000 * o.f) / o.sensor.w;
-    var omega = scene.motion / scene.subject;
-    var ibis = Math.min(o.cam.ibis || 0, IBIS_EFFECTIVE);
-    var shakeOmega = state.tripod ? 0 : 0.06 / Math.pow(2, ibis);
-    return {
-      motion: omega * o.t * unitsPerRad,
-      shake: shakeOmega * o.t * unitsPerRad
-    };
-  }
-
-  /* -----------------------------------------------------------------------
-     9. Szene bauen
-     ----------------------------------------------------------------------- */
-
-  var sceneFrame = $('sceneFrame');
-
-  function buildScene() {
-    var key = state.scenario;
-    sceneFrame.innerHTML = SCENE_SVG[key];
-
-    var svg = sceneFrame.querySelector('svg');
-    var defs = svg.querySelector('defs');
-    layers = [];
-
-    var groups = svg.querySelectorAll('g.layer');
-    Array.prototype.forEach.call(groups, function (g, i) {
-      var dist = parseFloat(g.getAttribute('data-dist'));
-      var filter = document.createElementNS(NS, 'filter');
-      filter.setAttribute('id', 'flt-' + key + '-' + i);
-      filter.setAttribute('x', '-45%');
-      filter.setAttribute('y', '-45%');
-      filter.setAttribute('width', '190%');
-      filter.setAttribute('height', '190%');
-      filter.setAttribute('color-interpolation-filters', 'sRGB');
-
-      var blur = document.createElementNS(NS, 'feGaussianBlur');
-      blur.setAttribute('stdDeviation', '0 0');
-      filter.appendChild(blur);
-      defs.appendChild(filter);
-      g.setAttribute('filter', 'url(#flt-' + key + '-' + i + ')');
-
-      layers.push({
-        dist: dist,
-        blur: blur,
-        subject: g.getAttribute('data-subject') === '1'
-      });
-    });
-
-    buildAF();
-    applyFraming();
-
-    $('hudScene').textContent = SCENARIOS[key].name;
-    $('hudLight').textContent = SCENARIOS[key].light;
-  }
-
-  function framing() {
-    var scene = SCENARIOS[state.scenario];
-    var f = optics().f;
-    var zf = (640 / scene.fit) * (f / scene.base.focal);
-    zf = Math.max(1, zf);
-    var z = zf * (state.zoom ? 2.2 : 1);
-    var w = 1000 / z;
-    var h = 640 / z;
-    var cx = scene.frame[0];
-    var cy = scene.frame[1];
-    if (state.zoom) {
-      cx = scene.af[0].x;
-      cy = scene.af[0].y;
-    }
-    cx = clamp(cx, w / 2, 1000 - w / 2);
-    cy = clamp(cy, h / 2, 640 - h / 2);
-    return { x: cx - w / 2, y: cy - h / 2, w: w, h: h, z: z, zf: zf };
-  }
-
-  function applyFraming() {
-    var fr = framing();
-    var vb = fr.x.toFixed(2) + ' ' + fr.y.toFixed(2) + ' ' + fr.w.toFixed(2) + ' ' + fr.h.toFixed(2);
-    var svg = sceneFrame.querySelector('svg');
-    if (svg) svg.setAttribute('viewBox', vb);
-    var af = $('afSvg');
-    if (af) {
-      af.setAttribute('viewBox', vb);
-    }
-    $('stage').classList.toggle('is-zoomed', state.zoom);
-    $('zoomBtn').setAttribute('aria-pressed', String(state.zoom));
-  }
-
-  function buildAF() {
-    var afLayer = $('afLayer');
-    var scene = SCENARIOS[state.scenario];
-    var svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('class', 'af-svg');
-    svg.setAttribute('id', 'afSvg');
-    svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
-    svg.setAttribute('aria-hidden', 'true');
-
-    scene.af.forEach(function (p, i) {
-      var w = scene.afW;
-      var h = w / 1.35;
-      var x0 = p.x - w / 2;
-      var y0 = p.y - h / 2;
-      var k = w * 0.3;
-      var g = document.createElementNS(NS, 'g');
-      g.setAttribute('class', 'af');
-
-      var rect = document.createElementNS(NS, 'rect');
-      rect.setAttribute('class', 'af-rect');
-      rect.setAttribute('x', x0.toFixed(1));
-      rect.setAttribute('y', y0.toFixed(1));
-      rect.setAttribute('width', w.toFixed(1));
-      rect.setAttribute('height', h.toFixed(1));
-      rect.setAttribute('vector-effect', 'non-scaling-stroke');
-      g.appendChild(rect);
-
-      var d =
-        'M' + (x0) + ' ' + (y0 + k) + 'V' + y0 + 'H' + (x0 + k) +
-        'M' + (x0 + w - k) + ' ' + y0 + 'H' + (x0 + w) + 'V' + (y0 + k) +
-        'M' + (x0 + w) + ' ' + (y0 + h - k) + 'V' + (y0 + h) + 'H' + (x0 + w - k) +
-        'M' + (x0 + k) + ' ' + (y0 + h) + 'H' + x0 + 'V' + (y0 + h - k);
-      var mark = document.createElementNS(NS, 'path');
-      mark.setAttribute('class', 'af-mark');
-      mark.setAttribute('d', d);
-      mark.setAttribute('vector-effect', 'non-scaling-stroke');
-      g.appendChild(mark);
-
-      if (i === 0) {
-        var text = document.createElementNS(NS, 'text');
-        text.setAttribute('class', 'af-text');
-        text.setAttribute('x', x0.toFixed(1));
-        text.setAttribute('y', (y0 - w * 0.055).toFixed(1));
-        text.setAttribute('font-size', (w * 0.1).toFixed(1));
-        text.setAttribute('text-anchor', 'start');
-        text.textContent = 'AF';
-        g.appendChild(text);
-      }
-
-      svg.appendChild(g);
-    });
-
-    afLayer.innerHTML = '';
-    afLayer.appendChild(svg);
-  }
-
-  /* -----------------------------------------------------------------------
-     10. Darstellung aktualisieren
-     ----------------------------------------------------------------------- */
-
-  function render() {
-    var o = optics();
-    var ev = exposure(o);
-    var m = motionAmount(o);
-    var fr = framing();
-
-    var subjectDist = SCENARIOS[state.scenario].subject * 1000;
-    var subjectBlur = blurUnits(o.f, o.N, o.s, subjectDist, o.sensor.w);
-
-    // ---- Ebenen scharf/unscharf ----
-    layers.forEach(function (layer) {
-      var base = blurUnits(o.f, o.N, o.s, layer.dist === 9999 ? Infinity : layer.dist * 1000, o.sensor.w) / fr.zf;
-      var bx = Math.hypot(base, m.shake / fr.zf);
-      var by = Math.hypot(base, m.shake);
-      if (layer.subject) {
-        bx = Math.hypot(bx, m.motion / fr.zf);
-        by = Math.hypot(by, (m.motion * 0.15) / fr.zf);
-      }
-      layer.blur.setAttribute('stdDeviation', bx.toFixed(2) + ' ' + by.toFixed(2));
-    });
-
-    // ---- Belichtung im Bild ----
-    var bright = clamp(Math.pow(2, ev * 0.45), 0.32, 1.7);
-    var noisy = clamp((Math.log2(o.iso / 100) - (o.cam.noise || 0)) / 8, 0, 1.15);
-    var sat = 1 - noisy * 0.38;
-    var con = (1 - noisy * 0.16) * (bright > 1 ? Math.max(0.8, 1 - (bright - 1) * 0.35) : 1);
-    sceneFrame.style.filter =
-      'brightness(' + bright.toFixed(3) + ') saturate(' + sat.toFixed(2) + ') contrast(' + con.toFixed(2) + ')';
-
-    $('clipLayer').style.opacity = clamp((ev - 2.2) / 2.2, 0, 0.32).toFixed(3);
-    $('shadowLayer').style.opacity = clamp((-ev - 1.4) / 2.2, 0, 0.62).toFixed(3);
-    $('grainLayer').style.opacity = (0.035 + Math.pow(noisy, 1.25) * 0.32) * (ev < -1 ? 1.2 : 1);
-
-    // ---- AF-Kästen ----
-    applyFraming();
-    var afBoxes = document.querySelectorAll('.af');
-    Array.prototype.forEach.call(afBoxes, function (box) {
-      box.classList.remove('is-soft', 'is-miss');
-      if (Math.abs(o.s - subjectDist) > 450) box.classList.add('is-miss');
-      else if (subjectBlur > 3.2) box.classList.add('is-soft');
-    });
-
-    // ---- HUD ----
-    $('hudShutter').textContent = fmtShutter(o.t);
-    $('hudAperture').textContent = fmtAperture(o.N);
-    $('hudIso').textContent = 'ISO ' + fmtIso(o.iso);
-    $('hudFocus').textContent = comma(state.focus.toFixed(1)) + ' m';
-    $('hudLens').textContent = o.f + ' mm · ' + o.cam.short;
-    $('hudShutter').classList.toggle('is-off', Math.abs(ev) > 1);
-    $('hudAperture').classList.toggle('is-off', Math.abs(ev) > 1);
-    $('hudIso').classList.toggle('is-off', Math.abs(ev) > 1);
-
-    // ---- Regler-Ausgaben ----
-    $('apValue').innerHTML = fmtAperture(o.N);
-    $('shValue').textContent = fmtShutter(o.t);
-    $('isoValue').textContent = fmtIso(o.iso);
-    var shList = availableShutters(), isoList = availableIsos();
-    $('shRange').max = shList.length - 1;
-    $('shRange').value = clamp(state.shIdx, 0, shList.length - 1);
-    $('isoRange').max = isoList.length - 1;
-    $('isoRange').value = clamp(state.isoIdx, 0, isoList.length - 1);
-    $('shMinLbl').textContent = '1/' + fmtIso(shList[0]) + ' s';
-    $('isoMaxLbl').textContent = fmtIso(isoList[isoList.length - 1]);
-    renderCamInfo(o);
-    $('focalValue').innerHTML = o.f + '<small>mm</small>';
-    $('focusValue').innerHTML = comma(state.focus.toFixed(1)) + '<small>m</small>';
-
-    $('apRange').value = state.apIdx;
-    $('apRange').max = availableApertures().length - 1;
-
-    // ---- Belichtungsmesser ----
-    var shown = clamp(ev, -3, 3);
-    $('evNeedle').style.left = 50 + (shown / 3) * 50 + '%';
-    var evText = (ev >= 0 ? '+' : '−') + comma(Math.abs(ev).toFixed(1)) + ' EV';
-    $('evValue').textContent = Math.abs(ev) < 0.05 ? '±0,0 EV' : evText;
-    $('evValue').className = 'meter-value ' + (Math.abs(ev) <= 0.7 ? 'is-ok' : Math.abs(ev) <= 1.4 ? 'is-warn' : 'is-bad');
-    $('evNeedle').className = 'meter-needle ' + (Math.abs(ev) <= 0.7 ? 'is-ok' : '');
-
-    // ---- Kennzahlen ----
-    $('nearValue').textContent = fmtDist(o.near);
-    $('farValue').textContent = fmtDist(o.far);
-    $('dofValue').textContent = fmtDist(o.dof);
-    $('hyperValue').textContent = fmtDist(o.H);
-
-    // ---- Stativ-/Raster-Zustand ----
-    $('stage').classList.toggle('grid-on', state.grid);
-    $('gridBtn').setAttribute('aria-pressed', String(state.grid));
-    $('tripodBtn').setAttribute('aria-pressed', String(state.tripod));
-
-    var lens = LENSES[state.lens];
-    var wide = lens.stops.length === 1;
-    $('focalDial').style.display = wide ? 'none' : '';
-    $('focalRange').max = lens.stops.length - 1;
-    $('focalRange').value = state.focalIdx;
-    $('focalMin').textContent = lens.stops[0] + ' mm';
-    $('focalMax').textContent = lens.stops[lens.stops.length - 1] + ' mm';
-
-    $('apMin').textContent = fmtAperture(availableApertures()[0]);
-    $('apMax').textContent = fmtAperture(APERTURES[APERTURES.length - 1]);
-    $('apHint').textContent =
-      lens.stops.length > 1 && maxApertureFor(lens, o.f) > 4.1 && o.f > lens.stops[0]
-        ? 'Zoom bei ' + o.f + ' mm: kleinste Blende ' + fmtAperture(maxApertureFor(lens, o.f))
-        : '';
-    $('apDial').classList.toggle('is-limited', !!$('apHint').textContent);
-    var den = Math.round(1 / o.t);
-    $('shHint').textContent = den > o.cam.shMax
-      ? 'nur mit elektronischem Verschluss'
-      : m.shake > 2.2 && !state.tripod
-        ? 'Verwacklungsgefahr'
-        : (o.cam.ibis && !state.tripod && den < o.f ? 'IBIS stabilisiert' : '');
-    var isH = o.iso > o.cam.isoMax;
-    var noiseStops = Math.log2(o.iso / 100) - (o.cam.noise || 0);
-    $('isoHint').textContent = isH ? 'erweiterte Stufe (H), deutlich mehr Rauschen' : noiseStops >= 6 ? 'starkes Rauschen' : '';
-    $('isoExt').checked = state.isoExt;
-    $('isoExtWrap').style.display = o.cam.isoH.length ? '' : 'none';
-
-    $('apRange').setAttribute('aria-valuetext', fmtAperture(o.N));
-    $('shRange').setAttribute('aria-valuetext', fmtShutter(o.t));
-    $('isoRange').setAttribute('aria-valuetext', 'ISO ' + o.iso);
-    $('cameraSelect').value = state.camera;
-    $('focusRange').setAttribute('aria-valuetext', comma(state.focus.toFixed(1)) + ' Meter');
-
-    drawDepth(o);
-    renderHints({ o: o, ev: ev, m: m, subjectBlur: subjectBlur });
-    renderTask({ o: o, ev: ev, subjectBlur: subjectBlur });
-  }
-
-  /* -----------------------------------------------------------------------
-     11. Seitenansicht des Schärfebereichs
-     ----------------------------------------------------------------------- */
-
-  function drawDepth(o) {
-    var el = $('depthSvg');
-    var compact = (el.getBoundingClientRect().width || 900) < 540;
-    var fName = compact ? 32 : 9;
-    var fVal = compact ? 42 : 13;
-    var fTick = compact ? 24 : 10;
-    var yName = compact ? 52 : 76;
-    var yVal = compact ? 96 : 93;
-    var dLabel = compact ? 26 : 8;
-
-    var x0 = compact ? 96 : 112,
-      x1 = compact ? 962 : 950,
-      gy = 150;
-
-    var farM = isFinite(o.far) ? o.far / 1000 : Infinity;
-    var subj = o.s / 1000;
-    var maxD = Math.max(subj * 2.1, 3);
-
-    if (isFinite(farM)) maxD = Math.max(maxD, farM * 1.35);
-    else maxD = Math.max(maxD, subj * 3.2);
-    maxD = Math.min(maxD, 24);
-
-    var X = function (d) { return x0 + (Math.min(d, maxD) / maxD) * (x1 - x0); };
-
-    var nearM = o.near / 1000;
-    var farVis = isFinite(farM) ? farM : maxD;
-    var bandX = X(nearM);
-    var bandW = Math.max(6, X(farVis) - bandX);
-
-    var svg = '';
-
-    // Grundlinie
-    svg += '<line x1="' + x0 + '" y1="' + gy + '" x2="' + x1 + '" y2="' + gy + '" stroke="#3a3a41" stroke-width="1"/>';
-
-    // Schärfeband
-    svg += '<rect x="' + bandX + '" y="' + (gy - 7) + '" width="' + bandW + '" height="14" fill="#e8683c" opacity=".22" rx="3"/>';
-    svg += '<rect x="' + bandX + '" y="' + (gy - 2) + '" width="' + bandW + '" height="4" fill="#e8683c" rx="2"/>';
-
-    // Klammer über dem Band
-    svg += '<path d="M' + bandX + ' ' + (gy - 34) + ' v 12 M' + bandX + ' ' + (gy - 24) + ' h ' + bandW +
-      ' M' + (bandX + bandW) + ' ' + (gy - 34) + ' v 12" stroke="#e8683c" stroke-width="1.2" opacity=".8" fill="none"/>';
-
-    // Grenzlinien + Beschriftung
-    var marks = [
-      { x: bandX, v: o.near, name: 'NAHPUNKT', anchor: 'end', dx: -dLabel },
-      { x: bandX + bandW, v: o.far, name: 'FERNPUNKT', anchor: 'start', dx: dLabel }
-    ];
-    marks.forEach(function (m) {
-      svg += '<line x1="' + m.x + '" y1="' + (gy - 20) + '" x2="' + m.x + '" y2="' + (gy - 6) + '" stroke="#e8683c" stroke-width="1" stroke-dasharray="2 2"/>';
-      var anchor = m.x < x0 + 90 ? 'start' : m.x > x1 - 90 ? 'end' : m.anchor;
-      var dx = m.x < x0 + 90 ? dLabel : m.x > x1 - 90 ? -dLabel : m.dx;
-      svg += '<text x="' + (m.x + dx) + '" y="' + yName + '" text-anchor="' + anchor + '" fill="#6b6660" font-family="JetBrains Mono, monospace" font-size="' + fName + '" letter-spacing="' + (compact ? 1.6 : 1.1) + '">' + m.name + '</text>';
-      svg += '<text x="' + (m.x + dx) + '" y="' + yVal + '" text-anchor="' + anchor + '" fill="#efe9df" font-family="JetBrains Mono, monospace" font-size="' + fVal + '">' + fmtDist(m.v) + '</text>';
-    });
-
-    // Kamera
-    svg += '<g transform="translate(' + (x0 - 86) + ',' + (gy - 24) + ')">' +
-      '<rect x="0" y="6" width="44" height="26" rx="4" fill="#26262c" stroke="#4a4a52"/>' +
-      '<rect x="12" y="0" width="15" height="8" rx="2" fill="#26262c" stroke="#4a4a52"/>' +
-      '<circle cx="22" cy="19" r="8.5" fill="#111114" stroke="#8a8880"/>' +
-      '<circle cx="22" cy="19" r="3.2" fill="#e8683c"/>' +
-      '</g>';
-
-    // Motiv
-    var sx = X(subj);
-    svg += '<line x1="' + sx + '" y1="' + (gy - 30) + '" x2="' + sx + '" y2="' + gy + '" stroke="#efe9df" stroke-width="2.6" stroke-linecap="round" opacity=".92"/>';
-    svg += '<circle cx="' + sx + '" cy="' + (gy - 37) + '" r="4.5" fill="#efe9df"/>';
-    if (!compact) svg += '<text x="' + sx + '" y="' + (gy + 46) + '" text-anchor="middle" fill="#9a958c" font-family="JetBrains Mono, monospace" font-size="9" letter-spacing="1.1">MOTIV</text>';
-
-    // Maßachse
-    var step = maxD <= 6 ? 1 : maxD <= 12 ? 2 : 5;
-    for (var d = 0; d <= maxD + 0.001; d += step) {
-      if (compact && d > 0 && d < maxD - 0.01) continue;
-      var px2 = X(d);
-      svg += '<line x1="' + px2 + '" y1="' + (gy + 2) + '" x2="' + px2 + '" y2="' + (gy + 7) + '" stroke="#4a4a52" stroke-width="1"/>';
-      svg += '<text x="' + px2 + '" y="' + (gy + (compact ? 34 : 28)) + '" text-anchor="middle" fill="#6b6660" font-family="JetBrains Mono, monospace" font-size="' + fTick + '">' + d + '</text>';
-    }
-    if (!compact) svg += '<text x="' + x1 + '" y="' + (gy + 46) + '" text-anchor="end" fill="#4a4a52" font-family="JetBrains Mono, monospace" font-size="9" letter-spacing="1">METER</text>';
-
-    $('depthSvg').innerHTML = svg;
-  }
-
-  /* -----------------------------------------------------------------------
-     12. Hinweise
-     ----------------------------------------------------------------------- */
-
-  function renderHints(ctx) {
-    var o = ctx.o, tips = [];
-
-    if (!state.tripod && ctx.m.shake > 3) {
-      tips.push('Verwackelt: bei ' + o.f + ' mm brauchst du aus der Hand etwa 1/' + o.f + ' s. Nimm ein Stativ oder eine kürzere Zeit.');
-    }
-    if (ctx.m.motion > 3.4) {
-      tips.push('Bewegungsunschärfe: das Motiv wandert in ' + fmtShutter(o.t) + ' über die halbe Bildbreite. Kürzer belichten.');
-    }
-    if (Math.abs(o.s - SCENARIOS[state.scenario].subject * 1000) > 320) {
-      tips.push('Der Fokus liegt bei ' + comma(state.focus.toFixed(1)) + ' m, das Motiv bei ' +
-        comma(SCENARIOS[state.scenario].subject.toFixed(1)) + ' m.');
-    }
-    if (ctx.ev > 0.8) {
-      tips.push('Zu hell (' + comma(ctx.ev.toFixed(1)) + ' EV): Blende schließen, Zeit verkürzen oder ISO senken.');
-    } else if (ctx.ev < -0.8) {
-      tips.push('Zu dunkel (' + comma(Math.abs(ctx.ev).toFixed(1)) + ' EV): Blende öffnen, länger belichten oder ISO erhöhen.');
-    }
-    if (o.iso >= 6400) {
-      tips.push('ISO ' + o.iso + ' kostet Körnung und Farbe. Prüfe zuerst, ob Blende und Zeit noch Spielraum haben.');
-    }
-
-    var box = $('hintBox');
-    if (!tips.length) {
-      box.innerHTML = '<div class="hint-item is-ok"><span>Alles im grünen Bereich: Belichtung, Schärfe und Rauschen passen zusammen.</span></div>';
-      return;
-    }
-    box.innerHTML = tips.slice(0, 2).map(function (t) {
-      return '<div class="hint-item"><span>' + t + '</span></div>';
-    }).join('');
-  }
-
-  /* -----------------------------------------------------------------------
-     13. Aufträge prüfen und anzeigen
-     ----------------------------------------------------------------------- */
-
-  function checkContext(o, ev, subjectBlur) {
-    return {
-      N: o.N, t: o.t, iso: o.iso, f: o.f, s: o.s,
-      near: o.near, far: o.far, dof: o.dof,
-      subject: SCENARIOS[state.scenario].subject * 1000,
-      ev: ev, motionBlur: subjectBlur
-    };
-  }
-
-  function renderTask(ctx) {
-    var task = TASKS.filter(function (t) { return t.id === state.taskId; })[0];
-    var list = $('checkList');
-
-    if (!task) {
-      $('taskTitle').textContent = 'Freies Spielen';
-      $('taskBrief').textContent =
-        'Kein Auftrag gewählt. Schraube an den Reglern und beobachte, was im Sucher passiert — oder starte unten einen der sechs Lernaufträge.';
-      list.innerHTML = '';
-      $('stage').classList.remove('is-solved');
-      return;
-    }
-
-    $('taskTitle').textContent = task.title;
-    $('taskBrief').textContent = task.brief;
-
-    var allDone = true;
-    list.innerHTML = task.checks.map(function (ch) {
-      var done = false;
-      try { done = !!ch.test(ctx); } catch (e) { done = false; }
-      if (!done) allDone = false;
-      return '<li class="check ' + (done ? 'is-done' : '') + '"><span class="box" aria-hidden="true">✓</span><span>' + ch.label + '</span></li>';
-    }).join('');
-
-    if (allDone && !solved[task.id]) {
-      solved[task.id] = true;
-      renderTaskCards();
-    }
-    $('stage').classList.toggle('is-solved', allDone);
-    $('stageFlag').textContent = task.title + ' — erfüllt';
-  }
-
-  /* -----------------------------------------------------------------------
-     14. Aufgabenkarten
-     ----------------------------------------------------------------------- */
-
-  var ARROW =
-    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">' +
-    '<path d="M3 8h9M8.5 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
-  function renderTaskCards() {
-    var grid = $('taskGrid');
-    grid.innerHTML = TASKS.map(function (t, i) {
-      var active = t.id === state.taskId;
-      var done = solved[t.id];
-      return '<button class="task-card' + (active ? ' is-active' : '') + (done ? ' is-solved' : '') + '" data-task="' + t.id + '" type="button">' +
-        '<span class="task-index">' + t.kicker + '</span>' +
-        '<h3>' + t.title + '</h3>' +
-        '<p>' + t.brief + '</p>' +
-        '<span class="task-meta"><span>' + SCENARIOS[t.scenario].name + '</span><span>' + t.checks.length + ' Bedingungen</span></span>' +
-        '<span class="task-go">Im Simulator öffnen ' + ARROW + '</span>' +
-        '</button>';
-    }).join('');
-  }
-
-  /* -----------------------------------------------------------------------
-     15. Zustand setzen
-     ----------------------------------------------------------------------- */
-
-  function nearestIndex(arr, value) {
-    var best = 0, bestDiff = Infinity;
-    arr.forEach(function (v, i) {
-      var d = Math.abs(v - value);
-      if (d < bestDiff) { bestDiff = d; best = i; }
-    });
-    return best;
-  }
-
-  function applySettings(s) {
-    if (s.lens && LENSES[s.lens]) {
-      state.lens = s.lens;
-      $('lensSelect').value = s.lens;
-    }
-    var lens = LENSES[state.lens];
-    if (s.focal) {
-      state.focalIdx = nearestIndex(lens.stops, s.focal);
-    } else {
-      state.focalIdx = clamp(state.focalIdx, 0, lens.stops.length - 1);
-    }
-    if (s.aperture) {
-      state.apIdx = nearestIndex(availableApertures(), s.aperture);
-    } else {
-      state.apIdx = clamp(state.apIdx, 0, availableApertures().length - 1);
-    }
-    if (s.shutter) state.shIdx = nearestIndex(availableShutters(), s.shutter);
-    if (s.iso) state.isoIdx = nearestIndex(availableIsos(), s.iso);
-    if (s.focus) state.focus = s.focus;
-    $('focusRange').value = focusToSlider(state.focus);
-  }
-
-  function renderCamInfo(o) {
-    var cam = o.cam;
-    var rows;
-    if (cam.type === 'allgemein') {
-      rows = [['Sensor', o.sensor.label + ' ' + o.sensor.dim], ['ISO', '100–' + fmtIso(cam.isoMax)], ['Verschluss', 'bis 1/' + cam.shMax + ' s'], ['IBIS', 'nein']];
-    } else {
-      rows = [
-        ['Typ', cam.type + ' · ' + cam.mount + '-Bajonett'],
-        ['Sensor', 'Vollformat, ' + comma(cam.mp) + ' MP'],
-        ['ISO', '100–' + fmtIso(cam.isoMax) + (cam.isoH.length ? ' (H bis ' + fmtIso(cam.isoH[cam.isoH.length - 1]) + ')' : '')],
-        ['Verschluss', 'bis 1/' + fmtIso(cam.shMax) + ' s' + (cam.shMaxE ? ', elektr. 1/' + fmtIso(cam.shMaxE) : '')],
-        ['IBIS', cam.ibis ? 'ja, bis ' + cam.ibis + ' Stufen' : 'nein'],
-        ['AF', cam.af],
-        ['Serie', cam.fps + ' B/s'],
-        ['Blitzsync.', cam.sync + ' s']
-      ];
-    }
-    $('camInfo').innerHTML = rows.map(function (r) {
-      return '<div class="cam-row"><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>';
-    }).join('');
-  }
-
-  function setCamera(id) {
-    var shDen = currentShutterDen();
-    var iso = currentIso();
-    state.camera = id;
-    if (!camera().isoH.length) state.isoExt = false;
-    state.shIdx = nearestIndex(availableShutters(), shDen);
-    state.isoIdx = nearestIndex(availableIsos(), iso);
-    state.apIdx = clamp(state.apIdx, 0, availableApertures().length - 1);
-  }
-
-  function focusToSlider(m) {
-    // logarithmisch zwischen 0,6 m und 20 m
-    var t = Math.log(m / 0.6) / Math.log(20 / 0.6);
-    return Math.round(clamp(t, 0, 1) * 100);
-  }
-
-  function sliderToFocus(v) {
-    var t = v / 100;
-    return 0.6 * Math.pow(20 / 0.6, t);
-  }
-
-  function setScenario(key, opts) {
-    if (key !== state.scenario) state.zoom = false;
-    state.scenario = key;
-    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (tab) {
-      tab.setAttribute('aria-selected', String(tab.getAttribute('data-scenario') === key));
-    });
-    buildScene();
-    if (!opts || opts.applyBase !== false) {
-      applySettings(SCENARIOS[key].base);
-    }
-    render();
-  }
-
-  function activateTask(id) {
-    var task = TASKS.filter(function (t) { return t.id === id; })[0];
-    if (!task) return;
-    state.taskId = id;
-    if (task.scenario !== state.scenario) setScenario(task.scenario, { applyBase: false });
-    applySettings(task.setup);
-    renderTaskCards();
-    render();
-    var target = $('simulator');
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  /* -----------------------------------------------------------------------
-     16. Events
-     ----------------------------------------------------------------------- */
-
-  function bind() {
-    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (tab) {
-      tab.addEventListener('click', function () {
-        state.taskId = null;
-        setScenario(tab.getAttribute('data-scenario'));
-        renderTaskCards();
-        renderTask(checkContext(optics(), exposure(optics()), 0));
-      });
-    });
-
-    $('cameraSelect').addEventListener('change', function (e) {
-      setCamera(e.target.value);
-      render();
-    });
-    $('isoExt').addEventListener('change', function (e) {
-      var iso = currentIso();
-      state.isoExt = e.target.checked;
-      state.isoIdx = nearestIndex(availableIsos(), iso);
-      render();
-    });
-
-    $('lensSelect').addEventListener('change', function (e) {
-      state.lens = e.target.value;
-      var lens = LENSES[state.lens];
-      state.focalIdx = clamp(state.focalIdx, 0, lens.stops.length - 1);
-      state.apIdx = clamp(state.apIdx, 0, availableApertures().length - 1);
-      render();
-    });
-
-    $('apRange').addEventListener('input', function (e) {
-      state.apIdx = parseInt(e.target.value, 10);
-      render();
-    });
-    $('shRange').addEventListener('input', function (e) {
-      state.shIdx = parseInt(e.target.value, 10);
-      render();
-    });
-    $('isoRange').addEventListener('input', function (e) {
-      state.isoIdx = parseInt(e.target.value, 10);
-      render();
-    });
-    $('focalRange').addEventListener('input', function (e) {
-      state.focalIdx = parseInt(e.target.value, 10);
-      state.apIdx = clamp(state.apIdx, 0, availableApertures().length - 1);
-      render();
-    });
-    $('focusRange').addEventListener('input', function (e) {
-      state.focus = sliderToFocus(parseInt(e.target.value, 10));
-      render();
-    });
-
-    $('gridBtn').addEventListener('click', function () {
-      state.grid = !state.grid;
-      render();
-    });
-    $('tripodBtn').addEventListener('click', function () {
-      state.tripod = !state.tripod;
-      render();
-    });
-    $('zoomBtn').addEventListener('click', function () {
-      state.zoom = !state.zoom;
-      $('stage').classList.remove('zoom-anim');
-      void $('stage').offsetWidth;
-      $('stage').classList.add('zoom-anim');
-      render();
-    });
-
-    $('resetBtn').addEventListener('click', function () {
-      applySettings(SCENARIOS[state.scenario].base);
-      render();
-    });
-
-    $('nextTaskBtn').addEventListener('click', function () {
-      var i = TASKS.findIndex(function (t) { return t.id === state.taskId; });
-      var next = TASKS[(i + 1) % TASKS.length];
-      activateTask(next.id);
-    });
-
-    $('taskGrid').addEventListener('click', function (e) {
-      var card = e.target.closest('[data-task]');
-      if (card) activateTask(card.getAttribute('data-task'));
-    });
-  }
-
-  /* -----------------------------------------------------------------------
-     17. Start
-     ----------------------------------------------------------------------- */
-
-  function buildMeterTicks() {
-    var html = '';
-    for (var i = 0; i <= 12; i++) {
-      html += '<i class="' + (i === 6 ? 'is-mid' : '') + '"></i>';
-    }
-    $('meterTicks').innerHTML = html;
-  }
-
-  function init() {
-    buildMeterTicks();
-    buildScene();
-    renderTaskCards();
-    applySettings(SCENARIOS[state.scenario].base);
-    $('focusRange').value = focusToSlider(state.focus);
-    bind();
-    render();
-    var rz;
-    window.addEventListener('resize', function () {
-      clearTimeout(rz);
-      rz = setTimeout(function () { drawDepth(optics()); }, 150);
-    });
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
-})();
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>sucher — Kamera-Simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#16161a;--panel:#1e1e23;--line:#34343b;--ink:#efe9df;--mute:#8f8a82;--acc:#e8683c;--ok:#7fc28a;--warn:#e6b84f;--bad:#e05c5c;
+  --sans:"Archivo",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;color-scheme:dark;box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans)}
+header{max-width:1240px;margin:0 auto;padding:28px 20px 8px}
+h1{font-size:clamp(28px,5vw,44px);font-weight:800;letter-spacing:-.02em;margin:0}
+header p{color:var(--mute);margin:4px 0 0;max-width:62ch}
+main{max-width:1240px;margin:0 auto;padding:12px 20px 48px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
+.tab{font:600 13px var(--sans);background:var(--panel);color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:7px 14px;cursor:pointer}
+.tab[aria-selected="true"]{color:var(--bg);background:var(--ink);border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sim{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px}
+@media(max-width:920px){.sim{grid-template-columns:1fr}}
+.stage{position:relative;aspect-ratio:1000/640;border-radius:10px;overflow:hidden;background:#000;border:1px solid var(--line)}
+.stage.is-solved{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok)}
+.scene-frame,.scene-frame svg,.af-layer,.af-svg,.fx{position:absolute;inset:0;width:100%;height:100%}
+.scene-frame{transition:filter .15s}
+.af-layer{pointer-events:none}
+.af-rect{fill:none;stroke:transparent}
+.af-mark{fill:none;stroke:#7fe08f;stroke-width:2}
+.af-text{fill:#7fe08f;font-family:var(--mono)}
+.af.is-soft .af-mark{stroke:var(--warn)}.af.is-soft .af-text{fill:var(--warn)}
+.af.is-miss .af-mark{stroke:var(--bad)}.af.is-miss .af-text{fill:var(--bad)}
+.fx{pointer-events:none;opacity:0}
+#clipLayer{background:#fff;mix-blend-mode:screen}
+#shadowLayer{background:#000}
+#grainLayer{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.4 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");mix-blend-mode:overlay}
+.grid{background:linear-gradient(90deg,transparent calc(33.33% - .5px),rgba(255,255,255,.35) 0,rgba(255,255,255,.35) calc(33.33% + .5px),transparent 0,transparent calc(66.66% - .5px),rgba(255,255,255,.35) 0,rgba(255,255,255,.35) calc(66.66% + .5px),transparent 0),linear-gradient(transparent calc(33.33% - .5px),rgba(255,255,255,.35) 0,rgba(255,255,255,.35) calc(33.33% + .5px),transparent 0,transparent calc(66.66% - .5px),rgba(255,255,255,.35) 0,rgba(255,255,255,.35) calc(66.66% + .5px),transparent 0)}
+.stage.grid-on .grid{opacity:1}
+.hud{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:4px 16px;padding:8px 12px;background:linear-gradient(transparent,rgba(0,0,0,.75));font:600 13px var(--mono);color:#e9f3e5}
+.hud .is-off{color:var(--bad)}
+.hud-top{position:absolute;top:8px;left:12px;font:12px var(--mono);color:rgba(255,255,255,.8);text-shadow:0 1px 2px #000}
+.flag{position:absolute;top:8px;right:12px;font:600 12px var(--sans);background:var(--ok);color:#102014;padding:3px 10px;border-radius:999px;display:none}
+.stage.is-solved .flag{display:block}
+.stage.zoom-anim .scene-frame{animation:z .25s ease-out}
+@keyframes z{from{transform:scale(.97);opacity:.7}}
+@media(prefers-reduced-motion:reduce){.stage.zoom-anim .scene-frame{animation:none}}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.tools button{font:600 13px var(--sans);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+.tools button[aria-pressed="true"]{border-color:var(--acc);color:var(--acc)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.panel h2{font-size:15px;margin:0 0 8px}
+.dial{margin:12px 0}
+.dial-head{display:flex;justify-content:space-between;align-items:baseline}
+.dial-head label{color:var(--mute);font-size:13px}
+.dial-val{font:600 18px var(--mono)}.dial-val small{font-size:11px;color:var(--mute);margin-left:2px}
+.dial input[type=range]{width:100%;accent-color:var(--acc)}
+.dial-ends{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--mute)}
+.dial-hint{font-size:12px;color:var(--warn);min-height:1em}
+.dial.is-limited .dial-val{color:var(--warn)}
+select{width:100%;font:14px var(--sans);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px}
+.meter{position:relative;height:30px;margin:6px 0}
+.meter-ticks{display:flex;justify-content:space-between;height:100%;align-items:end}
+.meter-ticks i{width:1px;height:40%;background:var(--line)}.meter-ticks i.is-mid{height:100%;background:var(--mute)}
+.meter-needle{position:absolute;top:0;bottom:0;width:3px;margin-left:-1.5px;background:var(--bad);transition:left .15s}
+.meter-needle.is-ok{background:var(--ok)}
+.meter-value{font:600 16px var(--mono)}.meter-value.is-ok{color:var(--ok)}.meter-value.is-warn{color:var(--warn)}.meter-value.is-bad{color:var(--bad)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,1fr)}}
+.stats div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stats span{display:block;font-size:12px;color:var(--mute)}.stats b{font:600 16px var(--mono)}
+.depth{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-top:12px;overflow-x:auto}
+#depthSvg{display:block;width:100%;min-width:300px;height:auto}
+.hint-item{font-size:14px;padding:8px 10px;border-left:3px solid var(--warn);background:rgba(230,184,79,.08);margin-top:8px}
+.hint-item.is-ok{border-color:var(--ok);background:rgba(127,194,138,.08)}
+#taskBrief{color:var(--mute);margin:0 0 8px}
+.checks{list-style:none;margin:0;padding:0}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:14px;padding:4px 0}
+.check .box{flex:none;width:18px;height:18px;border:1px solid var(--line);border-radius:4px;color:transparent;font-size:12px;text-align:center;line-height:17px}
+.check.is-done .box{background:var(--ok);border-color:var(--ok);color:#102014}
+.cam-info{margin:10px 0 0;font-size:13px}
+.cam-row{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid var(--line)}
+.cam-row dt{color:var(--mute)}.cam-row dd{margin:0;text-align:right}
+.iso-ext{font-size:13px;color:var(--mute);display:flex;gap:6px;align-items:center}
+.tasks h2{font-size:22px;margin:36px 0 12px}
+.task-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.task-card{text-align:left;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;cursor:pointer;display:flex;flex-direction:column;gap:6px}
+.task-card:hover{border-color:var(--mute)}
+.task-card.is-active{border-color:var(--acc)}
+.task-card.is-solved .task-index::after{content:" ✓";color:var(--ok)}
+.task-index{font-size:12px;color:var(--acc);font-weight:600}
+.task-card h3{margin:0;font-size:17px}.task-card p{margin:0;color:var(--mute);font-size:14px}
+.task-meta{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+.task-go{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>sucher</h1>
+  <p>Blende, Zeit und ISO ausprobieren und sofort sehen, was im Sucher passiert. Alles läuft im Browser.</p>
+</header>
+<main>
+  <section id="simulator">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-scenario="portrait" aria-selected="true">Porträt</button>
+      <button class="tab" role="tab" data-scenario="group" aria-selected="false">Gruppe</button>
+      <button class="tab" role="tab" data-scenario="event" aria-selected="false">Konzert</button>
+      <button class="tab" role="tab" data-scenario="dance" aria-selected="false">Tanzfläche</button>
+      <button class="tab" role="tab" data-scenario="sport" aria-selected="false">Sport</button>
+      <button class="tab" role="tab" data-scenario="street" aria-selected="false">Straße</button>
+    </div>
+    <div class="sim">
+      <div>
+        <div class="stage" id="stage">
+          <div class="scene-frame" id="sceneFrame"></div>
+          <div class="fx" id="clipLayer"></div>
+          <div class="fx" id="shadowLayer"></div>
+          <div class="fx" id="grainLayer"></div>
+          <div class="fx grid"></div>
+          <div class="af-layer" id="afLayer"></div>
+          <div class="hud-top"><span id="hudScene"></span> — <span id="hudLight"></span></div>
+          <div class="flag" id="stageFlag"></div>
+          <div class="hud"><span id="hudShutter"></span><span id="hudAperture"></span><span id="hudIso"></span><span id="hudFocus"></span><span id="hudLens"></span></div>
+        </div>
+        <div class="tools">
+          <button id="gridBtn" type="button" aria-pressed="false">Raster</button>
+          <button id="tripodBtn" type="button" aria-pressed="false">Stativ</button>
+          <button id="zoomBtn" type="button" aria-pressed="false">Fokuslupe</button>
+          <button id="resetBtn" type="button">Zurücksetzen</button>
+        </div>
+        <div class="panel">
+          <div class="dial-head"><label>Belichtungsmesser</label><span class="meter-value" id="evValue"></span></div>
+          <div class="meter"><div class="meter-ticks" id="meterTicks"></div><div class="meter-needle" id="evNeedle"></div></div>
+          <div class="dial-ends"><span>−3</span><span>0</span><span>+3</span></div>
+        </div>
+        <div class="stats">
+          <div><span>Nahpunkt</span><b id="nearValue"></b></div>
+          <div><span>Fernpunkt</span><b id="farValue"></b></div>
+          <div><span>Schärfentiefe</span><b id="dofValue"></b></div>
+          <div><span>Hyperfokal</span><b id="hyperValue"></b></div>
+        </div>
+        <div class="depth"><svg id="depthSvg" viewBox="0 0 1000 200" role="img" aria-label="Seitenansicht des Schärfebereichs"></svg></div>
+        <div id="hintBox"></div>
+      </div>
+      <aside>
+        <div class="panel">
+          <h2 id="taskTitle"></h2>
+          <p id="taskBrief"></p>
+          <ul class="checks" id="checkList"></ul>
+          <div class="tools"><button id="nextTaskBtn" type="button">Nächster Auftrag</button></div>
+        </div>
+        <div class="panel">
+          <label for="cameraSelect" class="dial-head">Kamera</label>
+          <select id="cameraSelect">
+            <option value="6d2">Canon EOS 6D Mark II</option><option value="5d3">Canon EOS 5D Mark III</option>
+            <option value="5d4">Canon EOS 5D Mark IV</option><option value="r">Canon EOS R</option>
+            <option value="r6m2" selected>Canon EOS R6 Mark II</option><option value="r5">Canon EOS R5</option>
+            <option value="apsc">APS-C (allgemein)</option><option value="mft">MFT (allgemein)</option>
+          </select>
+          <dl class="cam-info" id="camInfo"></dl>
+          <div class="dial"><label for="lensSelect" class="dial-head">Objektiv</label>
+            <select id="lensSelect">
+              <option value="kit">24–105 mm f/4–7,1</option><option value="fifty">50 mm f/1,8</option>
+              <option value="portrait" selected>85 mm f/1,8</option><option value="tele">70–200 mm f/2,8</option>
+            </select></div>
+          <div class="dial" id="focalDial">
+            <div class="dial-head"><label for="focalRange">Brennweite</label><span class="dial-val" id="focalValue"></span></div>
+            <input type="range" id="focalRange" min="0" max="0" step="1" value="0">
+            <div class="dial-ends"><span id="focalMin"></span><span id="focalMax"></span></div>
+          </div>
+          <div class="dial" id="apDial">
+            <div class="dial-head"><label for="apRange">Blende</label><span class="dial-val" id="apValue"></span></div>
+            <input type="range" id="apRange" min="0" max="0" step="1" value="0">
+            <div class="dial-ends"><span id="apMin"></span><span id="apMax"></span></div>
+            <div class="dial-hint" id="apHint"></div>
+          </div>
+          <div class="dial">
+            <div class="dial-head"><label for="shRange">Verschlusszeit</label><span class="dial-val" id="shValue"></span></div>
+            <input type="range" id="shRange" min="0" max="0" step="1" value="0">
+            <div class="dial-ends"><span id="shMinLbl"></span><span>1 s</span></div>
+            <div class="dial-hint" id="shHint"></div>
+          </div>
+          <div class="dial">
+            <div class="dial-head"><label for="isoRange">ISO</label><span class="dial-val" id="isoValue"></span></div>
+            <input type="range" id="isoRange" min="0" max="0" step="1" value="0">
+            <div class="dial-ends"><span>100</span><span id="isoMaxLbl"></span></div>
+            <label class="iso-ext" id="isoExtWrap"><input type="checkbox" id="isoExt"> Erweiterte ISO-Stufen (H)</label>
+            <div class="dial-hint" id="isoHint"></div>
+          </div>
+          <div class="dial">
+            <div class="dial-head"><label for="focusRange">Fokus</label><span class="dial-val" id="focusValue"></span></div>
+            <input type="range" id="focusRange" min="0" max="100" step="1" value="50">
+            <div class="dial-ends"><span>0,6 m</span><span>20 m</span></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <section class="tasks">
+    <h2>Lernaufträge</h2>
+    <div class="task-grid" id="taskGrid"></div>
+  </section>
+</main>
+<script src="sucher.js"></script>
+</body>
+</html>
