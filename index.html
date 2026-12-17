@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title> Simulator – Belichtungsdreieck</title>
+  <title>Kamera-Simulator</title>
   <style>
     :root {
       --bg-dark: #141518;
@@ -38,11 +38,24 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
     }
 
     header h1 {
       font-size: 1.25rem;
       letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    header h1 .brand-dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      background-color: var(--canon-red);
+      border-radius: 50%;
     }
 
     header span {
@@ -56,9 +69,12 @@
       gap: 20px;
       padding: 20px;
       flex: 1;
+      max-width: 1400px;
+      width: 100%;
+      margin: 0 auto;
     }
 
-    @media (max-width: 900px) {
+    @media (max-width: 960px) {
       .main-container {
         grid-template-columns: 1fr;
       }
@@ -72,7 +88,7 @@
       padding: 16px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
     }
 
     .scene-selector {
@@ -83,15 +99,25 @@
       gap: 10px;
     }
 
+    .scene-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
     .scene-buttons button {
       background: #2b2e36;
       color: var(--text-main);
       border: 1px solid var(--border-color);
-      padding: 6px 12px;
+      padding: 7px 14px;
       border-radius: 6px;
       cursor: pointer;
       font-size: 0.85rem;
-      transition: 0.2s;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .scene-buttons button:hover {
+      background: #363a45;
     }
 
     .scene-buttons button.active {
@@ -108,15 +134,30 @@
       border-radius: 8px;
       overflow: hidden;
       border: 2px solid #2c2f36;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
     }
 
-    /* Hintergrund-Ebene (wird durch Blende unscharf) */
+    /* Wrapper für Gesamthelligkeit & Verwacklung (Handheld Shake) */
+    .scene-stage {
+      position: absolute;
+      inset: 0;
+      transition: filter 0.12s linear;
+    }
+
+    /* Hintergrund-Ebene (wird durch Blende unscharf = Bokeh) */
     .scene-bg {
       position: absolute;
-      inset: -20px;
+      inset: -24px;
       background-size: cover;
       background-position: center;
       transition: filter 0.15s ease-out;
+      overflow: hidden;
+    }
+
+    .scene-bg svg {
+      width: 100%;
+      height: 100%;
+      display: block;
     }
 
     /* Vordergrund / Motiv (wird durch Verschlusszeit unscharf bei Bewegung) */
@@ -129,43 +170,128 @@
       flex-direction: column;
       align-items: center;
       pointer-events: none;
+      z-index: 2;
     }
 
     .subject-card {
-      font-size: 4.5rem;
-      filter: drop-shadow(0 10px 15px rgba(0,0,0,0.6));
+      font-size: 5rem;
+      line-height: 1;
       user-select: none;
+      position: relative;
+      transition: filter 0.15s ease-out;
+      will-change: transform, filter;
+    }
+
+    @media (max-width: 600px) {
+      .subject-card {
+        font-size: 3.6rem;
+      }
     }
 
     @keyframes moveSubject {
-      0% { transform: translateX(-140px); }
-      50% { transform: translateX(140px); }
-      100% { transform: translateX(-140px); }
+      0% { transform: translateX(-160px); }
+      50% { transform: translateX(160px); }
+      100% { transform: translateX(-160px); }
+    }
+
+    @keyframes moveSubjectMobile {
+      0% { transform: translateX(-90px); }
+      50% { transform: translateX(90px); }
+      100% { transform: translateX(-90px); }
     }
 
     .moving {
       animation: moveSubject 2.2s infinite ease-in-out;
     }
 
-    /* Belichtungs-Overlay (Helligkeit) */
+    @media (max-width: 600px) {
+      .moving {
+        animation: moveSubjectMobile 2.2s infinite ease-in-out;
+      }
+    }
+
+    /* Belichtungs-Overlay (Helligkeit / Ausbrennen der Lichter) */
     .exposure-layer {
       position: absolute;
       inset: 0;
       pointer-events: none;
       transition: background-color 0.1s linear;
+      z-index: 4;
     }
 
-    /* ISO-Rausch-Overlay */
+    /* Dynamisches Canvas ISO-Rausch-Overlay */
     .noise-layer {
       position: absolute;
       inset: 0;
+      width: 100%;
+      height: 100%;
       pointer-events: none;
       opacity: 0;
-      background-image: radial-gradient(rgba(255,255,255,0.45) 1px, transparent 0),
-                        radial-gradient(rgba(0,0,0,0.6) 1px, transparent 0);
-      background-size: 4px 4px;
-      background-position: 0 0, 2px 2px;
       mix-blend-mode: overlay;
+      z-index: 5;
+      transition: opacity 0.15s linear;
+    }
+
+    /* Autofokus-Feld in der Mitte */
+    .af-reticle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 44px;
+      height: 44px;
+      transform: translate(-50%, -50%);
+      border: 1.5px solid rgba(46, 204, 113, 0.75);
+      border-radius: 3px;
+      pointer-events: none;
+      z-index: 6;
+      box-shadow: 0 0 6px rgba(46, 204, 113, 0.35);
+    }
+
+    .af-reticle::before,
+    .af-reticle::after {
+      content: "";
+      position: absolute;
+      background: rgba(46, 204, 113, 0.85);
+    }
+
+    .af-reticle::before {
+      top: 50%;
+      left: -6px;
+      right: -6px;
+      height: 1px;
+      transform: translateY(-50%);
+      mask: linear-gradient(90deg, #000 0 10px, transparent 10px calc(100% - 10px), #000 calc(100% - 10px));
+    }
+
+    .af-reticle::after {
+      left: 50%;
+      top: -6px;
+      bottom: -6px;
+      width: 1px;
+      transform: translateX(-50%);
+      mask: linear-gradient(180deg, #000 0 10px, transparent 10px calc(100% - 10px), #000 calc(100% - 10px));
+    }
+
+    /* Live-Status-Pill oben rechts im Sucher */
+    .viewfinder-badge {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(0, 0, 0, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 0.75rem;
+      font-family: "Courier New", Courier, monospace;
+      color: #e5e7eb;
+      z-index: 6;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .viewfinder-badge .badge-top-left {
+      color: var(--accent-green);
     }
 
     /* Canon HUD im Sucher */
@@ -174,14 +300,23 @@
       bottom: 0;
       left: 0;
       right: 0;
-      background: rgba(0, 0, 0, 0.78);
-      padding: 8px 16px;
+      background: rgba(0, 0, 0, 0.84);
+      padding: 9px 16px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       font-family: "Courier New", Courier, monospace;
       font-size: 0.95rem;
-      border-top: 1px solid rgba(255,255,255,0.15);
+      border-top: 1px solid rgba(255, 255, 255, 0.16);
+      z-index: 7;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .hud-value {
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      color: #fff;
     }
 
     .ev-meter {
@@ -189,22 +324,36 @@
       align-items: center;
       gap: 6px;
       font-weight: bold;
+      font-size: 0.85rem;
     }
 
     .ev-bar {
       width: 140px;
       height: 8px;
-      background: #333;
+      background: #2f333a;
       border-radius: 4px;
       position: relative;
       overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .ev-bar::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: rgba(255, 255, 255, 0.35);
+      transform: translateX(-50%);
     }
 
     .ev-indicator {
       position: absolute;
       top: 0;
       bottom: 0;
-      width: 6px;
+      width: 8px;
+      border-radius: 2px;
       background: var(--accent-green);
       left: 50%;
       transform: translateX(-50%);
@@ -219,13 +368,13 @@
       padding: 20px;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 16px;
     }
 
     .control-group {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 7px;
     }
 
     .control-group label {
@@ -233,11 +382,17 @@
       color: var(--text-muted);
       display: flex;
       justify-content: space-between;
+      align-items: center;
     }
 
     .control-group label strong {
       color: var(--text-main);
-      font-size: 0.95rem;
+      font-size: 0.98rem;
+      font-family: "Courier New", Courier, monospace;
+      background: #141518;
+      padding: 2px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border-color);
     }
 
     select, input[type="range"] {
@@ -245,7 +400,7 @@
       background: #2b2e36;
       color: var(--text-main);
       border: 1px solid var(--border-color);
-      padding: 8px 10px;
+      padding: 9px 10px;
       border-radius: 6px;
       font-size: 0.95rem;
     }
@@ -254,6 +409,14 @@
       padding: 0;
       accent-color: var(--canon-red);
       cursor: pointer;
+      height: 6px;
+    }
+
+    .slider-hints {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--text-muted);
     }
 
     .camera-specs-box {
@@ -263,22 +426,49 @@
       border-radius: 4px;
       font-size: 0.82rem;
       color: var(--text-muted);
-      line-height: 1.4;
+      line-height: 1.45;
+    }
+
+    .action-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .btn-auto {
+      flex: 1;
+      background: #2b2e36;
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      padding: 9px 12px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .btn-auto:hover {
+      background: var(--canon-red);
+      border-color: var(--canon-red);
     }
 
     .feedback-box {
       background: #252830;
       border: 1px solid var(--border-color);
       border-radius: 8px;
-      padding: 12px;
+      padding: 14px;
       font-size: 0.88rem;
-      line-height: 1.45;
+      line-height: 1.5;
     }
 
     .feedback-box h4 {
-      margin-bottom: 6px;
+      margin-bottom: 8px;
       color: #fff;
-      font-size: 0.92rem;
+      font-size: 0.94rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
 
     .feedback-list {
@@ -287,14 +477,55 @@
     }
 
     .feedback-list li {
-      margin-bottom: 4px;
+      margin-bottom: 5px;
+    }
+
+    .tag-ok { color: var(--accent-green); font-weight: 600; }
+    .tag-warn { color: var(--accent-warn); font-weight: 600; }
+    .tag-err { color: #ff5c5c; font-weight: 600; }
+
+    /* Visueller Tiefenschärfe-Balken */
+    .dof-indicator {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      background: #16181c;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+    }
+
+    .dof-bar {
+      flex: 1;
+      height: 6px;
+      background: #2f333a;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .dof-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--canon-red), var(--accent-green));
+      width: 40%;
+      transition: width 0.2s ease-out;
     }
   </style>
 </head>
 <body>
 
+<!-- Versteckte SVG-Filterdefinitionen für realistische horizontale Bewegungsunschärfe -->
+<svg width="0" height="0" style="position:absolute;">
+  <defs>
+    <filter id="motionBlurFilter" x="-40%" y="-20%" width="180%" height="140%">
+      <feGaussianBlur id="motionBlurNode" in="SourceGraphic" stdDeviation="0 0" />
+    </filter>
+  </defs>
+</svg>
+
 <header>
-  <h1>Kamera-Simulator</h1>
+  <h1><span class="brand-dot"></span>Kamera-Simulator</h1>
   <span>Interaktives Lernmodul für Blende, Verschlusszeit &amp; ISO</span>
 </header>
 
@@ -310,27 +541,44 @@
       </div>
     </div>
 
-    <div class="viewfinder">
-      <div id="sceneBg" class="scene-bg"></div>
-      <div id="sceneSubject" class="scene-subject">
-        <div id="subjectIcon" class="subject-card">🧑🏽‍🎓</div>
+    <div class="viewfinder" id="viewfinder">
+      <div id="sceneStage" class="scene-stage">
+        <div id="sceneBg" class="scene-bg"></div>
+        <div id="sceneSubject" class="scene-subject">
+          <div id="subjectIcon" class="subject-card">🧑🏽‍🎓</div>
+        </div>
       </div>
+
       <div id="exposureLayer" class="exposure-layer"></div>
-      <div id="noiseLayer" class="noise-layer"></div>
+      <canvas id="noiseCanvas" class="noise-layer"></canvas>
+      <div class="af-reticle" title="AF-Messfeld"></div>
+
+      <div class="viewfinder-badge">
+        <span id="badgeDof">Bokeh: Mittel</span>
+        <span id="badgeShake" style="color:var(--accent-green);">● Stabil</span>
+      </div>
 
       <div class="camera-hud">
-        <span id="hudShutter">1/125</span>
-        <span id="hudAperture">F4.0</span>
+        <span id="hudShutter" class="hud-value">1/125</span>
+        <span id="hudAperture" class="hud-value">F4.0</span>
         <div class="ev-meter">
           <span>-3</span>
           <div class="ev-bar">
             <div id="evIndicator" class="ev-indicator"></div>
           </div>
           <span>+3</span>
-          <span id="hudEvText" style="margin-left:4px;">0.0 EV</span>
+          <span id="hudEvText" style="margin-left:4px; min-width:58px;">0.0 EV</span>
         </div>
-        <span id="hudIso">ISO 100</span>
+        <span id="hudIso" class="hud-value">ISO 100</span>
       </div>
+    </div>
+
+    <div class="dof-indicator">
+      <span>Tiefenschärfe (Blende):</span>
+      <div class="dof-bar">
+        <div id="dofBarFill" class="dof-bar-fill"></div>
+      </div>
+      <span id="dofText">Mittel</span>
     </div>
 
     <div class="feedback-box">
@@ -360,33 +608,51 @@
 
     <div id="cameraSpecs" class="camera-specs-box"></div>
 
-    <hr style="border-color: var(--border-color);" />
+    <hr style="border: none; border-top: 1px solid var(--border-color);" />
 
     <!-- BLENDE -->
     <div class="control-group">
-      <label>
+      <label for="apertureSlider">
         <span>Blende (Tiefenschärfe &amp; Lichtmenge)</span>
         <strong id="apertureVal">f/4.0</strong>
       </label>
       <input type="range" id="apertureSlider" min="0" max="10" value="2" oninput="updateSimulation()" />
+      <div class="slider-hints">
+        <span>Offen (viel Licht, Bokeh)</span>
+        <span>Geschlossen (viel Schärfentiefe)</span>
+      </div>
     </div>
 
     <!-- VERSCHLUSSZEIT -->
     <div class="control-group">
-      <label>
+      <label for="shutterSlider">
         <span>Verschlusszeit (Bewegung &amp; Lichtdauer)</span>
         <strong id="shutterVal">1/125 s</strong>
       </label>
-      <input type="range" id="shutterSlider" min="0" max="13" value="7" oninput="updateSimulation()" />
+      <input type="range" id="shutterSlider" min="0" max="13" value="5" oninput="updateSimulation()" />
+      <div class="slider-hints">
+        <span>Kurz (friert Bewegung ein)</span>
+        <span>Lang (Bewegungsunschärfe)</span>
+      </div>
     </div>
 
     <!-- ISO -->
     <div class="control-group">
-      <label>
+      <label for="isoSlider">
         <span>ISO-Empfindlichkeit (Sensorverstärkung)</span>
         <strong id="isoVal">ISO 100</strong>
       </label>
       <input type="range" id="isoSlider" min="0" max="10" value="0" oninput="updateSimulation()" />
+      <div class="slider-hints">
+        <span>Niedrig (rauscharm)</span>
+        <span>Hoch (mehr Bildrauschen)</span>
+      </div>
+    </div>
+
+    <div class="action-row">
+      <button type="button" class="btn-auto" onclick="autoExpose()">
+        Optimale Belichtung (0.0 EV)
+      </button>
     </div>
   </div>
 </div>
@@ -463,46 +729,162 @@
     }
   };
 
-  // Skalenwerte (in ganzen / halben Blendenstufen)
+  // Skalenwerte
   const ALL_APERTURES = [2.8, 3.5, 4.0, 4.5, 5.6, 6.3, 7.1, 8.0, 11, 16, 22];
   const SHUTTERS = [
-    { label: "1/4000 s", val: 1/4000 },
-    { label: "1/2000 s", val: 1/2000 },
-    { label: "1/1000 s", val: 1/1000 },
-    { label: "1/500 s",  val: 1/500 },
-    { label: "1/250 s",  val: 1/250 },
-    { label: "1/125 s",  val: 1/125 },
-    { label: "1/60 s",   val: 1/60 },
-    { label: "1/30 s",   val: 1/30 },
-    { label: "1/15 s",   val: 1/15 },
-    { label: "1/8 s",    val: 1/8 },
-    { label: "1/4 s",    val: 1/4 },
+    { label: "1/4000 s", val: 1 / 4000 },
+    { label: "1/2000 s", val: 1 / 2000 },
+    { label: "1/1000 s", val: 1 / 1000 },
+    { label: "1/500 s",  val: 1 / 500 },
+    { label: "1/250 s",  val: 1 / 250 },
+    { label: "1/125 s",  val: 1 / 125 },
+    { label: "1/60 s",   val: 1 / 60 },
+    { label: "1/30 s",   val: 1 / 30 },
+    { label: "1/15 s",   val: 1 / 15 },
+    { label: "1/8 s",    val: 1 / 8 },
+    { label: "1/4 s",    val: 1 / 4 },
     { label: "1/2 s",    val: 0.5 },
     { label: "1 s",      val: 1.0 },
     { label: "2 s",      val: 2.0 }
   ];
   const ALL_ISOS = [100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200, 102400];
 
+  // Detailreiche SVG-Hintergründe für realistisches Bokeh-Verhalten
+  const SCENE_SVGS = {
+    portrait: `
+      <svg viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="skyP" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#3b82f6"/>
+            <stop offset="55%" stop-color="#93c5fd"/>
+            <stop offset="100%" stop-color="#fef3c7"/>
+          </linearGradient>
+          <linearGradient id="grassP" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#4d7c0f"/>
+            <stop offset="100%" stop-color="#1a2e05"/>
+          </linearGradient>
+        </defs>
+        <rect width="800" height="310" fill="url(#skyP)"/>
+        <!-- Sonne & Lichtpunkte für Bokeh -->
+        <circle cx="650" cy="95" r="46" fill="#fde047" opacity="0.9"/>
+        <circle cx="140" cy="145" r="14" fill="#fef08a" opacity="0.55"/>
+        <circle cx="210" cy="120" r="9" fill="#ffffff" opacity="0.5"/>
+        <circle cx="520" cy="130" r="12" fill="#fde68a" opacity="0.5"/>
+        <!-- Entfernte Berge -->
+        <polygon points="0,310 140,175 290,260 440,165 620,255 800,190 800,310" fill="#475569"/>
+        <polygon points="100,310 260,210 410,275 590,195 760,310" fill="#334155"/>
+        <!-- Bäume / Laubwerk -->
+        <circle cx="90" cy="260" r="65" fill="#15803d"/>
+        <circle cx="165" cy="240" r="55" fill="#166534"/>
+        <circle cx="680" cy="245" r="70" fill="#15803d"/>
+        <circle cx="755" cy="270" r="55" fill="#14532d"/>
+        <!-- Helle Lichtreflexe im Laub -->
+        <circle cx="110" cy="235" r="8" fill="#bef264" opacity="0.75"/>
+        <circle cx="155" cy="220" r="6" fill="#fef08a" opacity="0.8"/>
+        <circle cx="660" cy="225" r="9" fill="#bef264" opacity="0.75"/>
+        <circle cx="705" cy="240" r="7" fill="#fef08a" opacity="0.8"/>
+        <!-- Wiese / Boden -->
+        <rect y="305" width="800" height="195" fill="url(#grassP)"/>
+        <path d="M0,380 Q400,335 800,390 L800,500 L0,500 Z" fill="#365314" opacity="0.7"/>
+      </svg>
+    `,
+    sport: `
+      <svg viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="skyS" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#0284c7"/>
+            <stop offset="100%" stop-color="#bae6fd"/>
+          </linearGradient>
+        </defs>
+        <rect width="800" height="290" fill="url(#skyS)"/>
+        <!-- Stadion- / Stadtsilhouette -->
+        <rect x="40" y="190" width="70" height="100" fill="#334155"/>
+        <rect x="130" y="160" width="90" height="130" fill="#1e293b"/>
+        <rect x="250" y="210" width="80" height="80" fill="#475569"/>
+        <rect x="520" y="175" width="110" height="115" fill="#1e293b"/>
+        <rect x="650" y="150" width="95" height="140" fill="#334155"/>
+        <!-- Fenster-Muster -->
+        <g fill="#f8fafc" opacity="0.55">
+          <rect x="55" y="205" width="10" height="12"/><rect x="80" y="205" width="10" height="12"/>
+          <rect x="150" y="180" width="12" height="14"/><rect x="180" y="180" width="12" height="14"/>
+          <rect x="545" y="195" width="12" height="14"/><rect x="580" y="195" width="12" height="14"/>
+          <rect x="670" y="170" width="12" height="14"/><rect x="705" y="170" width="12" height="14"/>
+        </g>
+        <!-- Leitplanke / Hintergrund-Geländer -->
+        <rect y="280" width="800" height="14" fill="#cbd5e1"/>
+        <rect y="294" width="800" height="16" fill="#15803d"/>
+        <!-- Straße -->
+        <rect y="310" width="800" height="190" fill="#374151"/>
+        <g fill="#facc15" opacity="0.9">
+          <rect x="20" y="400" width="75" height="10" rx="3"/>
+          <rect x="150" y="400" width="75" height="10" rx="3"/>
+          <rect x="280" y="400" width="75" height="10" rx="3"/>
+          <rect x="410" y="400" width="75" height="10" rx="3"/>
+          <rect x="540" y="400" width="75" height="10" rx="3"/>
+          <rect x="670" y="400" width="75" height="10" rx="3"/>
+        </g>
+      </svg>
+    `,
+    night: `
+      <svg viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="skyN" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#020617"/>
+            <stop offset="70%" stop-color="#0f172a"/>
+            <stop offset="100%" stop-color="#1e293b"/>
+          </linearGradient>
+          <radialGradient id="lampGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fef08a" stop-opacity="1"/>
+            <stop offset="35%" stop-color="#f59e0b" stop-opacity="0.7"/>
+            <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="800" height="330" fill="url(#skyN)"/>
+        <!-- Gebäude bei Nacht -->
+        <rect x="20" y="130" width="120" height="200" fill="#090d16"/>
+        <rect x="160" y="170" width="110" height="160" fill="#0b1120"/>
+        <rect x="520" y="150" width="130" height="180" fill="#090d16"/>
+        <rect x="670" y="110" width="115" height="220" fill="#0b1120"/>
+        <!-- Beleuchtete Fenster & Lichtpunkte (starke Bokeh-Kreise bei f/2.8!) -->
+        <circle cx="95" cy="180" r="14" fill="#fde047" opacity="0.85"/>
+        <circle cx="205" cy="215" r="18" fill="#fb923c" opacity="0.85"/>
+        <circle cx="310" cy="240" r="11" fill="#38bdf8" opacity="0.85"/>
+        <circle cx="430" cy="225" r="16" fill="#f43f5e" opacity="0.8"/>
+        <circle cx="575" cy="195" r="14" fill="#fde047" opacity="0.9"/>
+        <circle cx="715" cy="175" r="19" fill="#fbbf24" opacity="0.85"/>
+        <!-- Straßenlaternen -->
+        <rect x="148" y="140" width="6" height="190" fill="#1e293b"/>
+        <circle cx="151" cy="140" r="65" fill="url(#lampGlow)"/>
+        <circle cx="151" cy="140" r="14" fill="#fef9c3"/>
+        <rect x="635" y="125" width="6" height="205" fill="#1e293b"/>
+        <circle cx="638" cy="125" r="75" fill="url(#lampGlow)"/>
+        <circle cx="638" cy="125" r="16" fill="#fef9c3"/>
+        <!-- Nasse Straße -->
+        <rect y="330" width="800" height="170" fill="#0a0a0d"/>
+        <ellipse cx="151" cy="400" rx="90" ry="26" fill="#f59e0b" opacity="0.16"/>
+        <ellipse cx="638" cy="405" rx="110" ry="30" fill="#f59e0b" opacity="0.18"/>
+        <ellipse cx="430" cy="390" rx="60" ry="14" fill="#f43f5e" opacity="0.15"/>
+      </svg>
+    `
+  };
+
   // Beispielszenen mit Ziel-Lichtwert (Target EV bei ISO 100)
   const SCENES = {
     portrait: {
       name: "Porträt im Freien",
       targetEv100: 11.0, // z.B. f/4, 1/125s, ISO 100
-      bgGradient: "linear-gradient(135deg, #4b79a1 0%, #283e51 45%, #5c8a3c 46%, #2f4f1e 100%)",
       icon: "🧑🏽‍🎓",
       moving: false
     },
     sport: {
-      name: "Bewegung / Radfahrer",
+      name: "Bewegung / Sport",
       targetEv100: 12.0, // z.B. f/4, 1/250s, ISO 100
-      bgGradient: "linear-gradient(180deg, #6dd5fa 0%, #2980b9 55%, #555555 56%, #2c2c2c 100%)",
       icon: "🚴‍♂️",
       moving: true
     },
     night: {
       name: "Nachtszene / Straße",
       targetEv100: 5.0, // Dunkel: benötigt große Blende, längere Zeit oder höheren ISO
-      bgGradient: "radial-gradient(circle at 25% 30%, #f1c40f 0%, transparent 18%), radial-gradient(circle at 75% 25%, #e67e22 0%, transparent 15%), linear-gradient(180deg, #090d16 0%, #162238 65%, #111 66%, #050505 100%)",
       icon: "🚶‍♀️",
       moving: true
     }
@@ -511,6 +893,29 @@
   let currentScene = "portrait";
   let availableApertures = [];
   let availableIsos = [];
+
+  // Einmaliges Erzeugen einer realistischen Körnungs-Textur auf dem Noise-Canvas
+  function initNoiseCanvas() {
+    const canvas = document.getElementById("noiseCanvas");
+    const w = 260;
+    const h = 162;
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    const imgData = ctx.createImageData(w, h);
+    const data = imgData.data;
+
+    for (let i = 0; i < data.length; i += 4) {
+      const val = Math.floor(Math.random() * 255);
+      // Leichtes Farbrauschen für digitale Kamerasensoren
+      const chroma = (Math.random() - 0.5) * 45;
+      data[i] = Math.max(0, Math.min(255, val + chroma));
+      data[i + 1] = val;
+      data[i + 2] = Math.max(0, Math.min(255, val - chroma));
+      data[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+  }
 
   function onCameraChange() {
     const camKey = document.getElementById("cameraSelect").value;
@@ -530,7 +935,7 @@
     availableIsos = ALL_ISOS.filter(iso => iso <= cam.maxNativeIso);
     const isoSlider = document.getElementById("isoSlider");
     isoSlider.max = availableIsos.length - 1;
-    if (parseInt(isoSlider.value) >= availableIsos.length) {
+    if (parseInt(isoSlider.value, 10) >= availableIsos.length) {
       isoSlider.value = availableIsos.length - 1;
     }
 
@@ -540,13 +945,13 @@
 
   function onLensChange() {
     const camKey = document.getElementById("cameraSelect").value;
-    const lensIdx = document.getElementById("lensSelect").value;
+    const lensIdx = document.getElementById("lensSelect").value || 0;
     const lens = CAMERAS[camKey].lenses[lensIdx];
 
     availableApertures = ALL_APERTURES.filter(f => f >= lens.minF);
     const apSlider = document.getElementById("apertureSlider");
     apSlider.max = availableApertures.length - 1;
-    if (parseInt(apSlider.value) >= availableApertures.length) {
+    if (parseInt(apSlider.value, 10) >= availableApertures.length) {
       apSlider.value = availableApertures.length - 1;
     }
 
@@ -556,10 +961,10 @@
   function setScene(sceneKey, btn) {
     currentScene = sceneKey;
     document.querySelectorAll(".scene-buttons button").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
+    if (btn) btn.classList.add("active");
 
     const scene = SCENES[sceneKey];
-    document.getElementById("sceneBg").style.background = scene.bgGradient;
+    document.getElementById("sceneBg").innerHTML = SCENE_SVGS[sceneKey];
     document.getElementById("subjectIcon").textContent = scene.icon;
 
     const subjectEl = document.getElementById("sceneSubject");
@@ -572,6 +977,30 @@
     updateSimulation();
   }
 
+  // Setzt den ISO-Regler automatisch so, dass 0.0 EV erreicht wird
+  function autoExpose() {
+    const fVal = availableApertures[document.getElementById("apertureSlider").value];
+    const shutterObj = SHUTTERS[document.getElementById("shutterSlider").value];
+    const sceneTarget = SCENES[currentScene].targetEv100;
+
+    // Gesuchter ISO-Wert: log2(ISO/100) = log2(N^2 / t) - sceneTarget
+    const neededLogIso = Math.log2((fVal * fVal) / shutterObj.val) - sceneTarget;
+    const neededIso = 100 * Math.pow(2, neededLogIso);
+
+    let bestIdx = 0;
+    let minDiff = Infinity;
+    availableIsos.forEach((iso, idx) => {
+      const diff = Math.abs(Math.log2(iso) - Math.log2(neededIso));
+      if (diff < minDiff) {
+        minDiff = diff;
+        bestIdx = idx;
+      }
+    });
+
+    document.getElementById("isoSlider").value = bestIdx;
+    updateSimulation();
+  }
+
   function updateSimulation() {
     const camKey = document.getElementById("cameraSelect").value;
     const cam = CAMERAS[camKey];
@@ -579,21 +1008,177 @@
     const fVal = availableApertures[document.getElementById("apertureSlider").value];
     const shutterObj = SHUTTERS[document.getElementById("shutterSlider").value];
     const isoVal = availableIsos[document.getElementById("isoSlider").value];
+    const scene = SCENES[currentScene];
 
     // UI-Texte aktualisieren
-    document.getElementById("apertureVal").textContent = `f/${fVal.toFixed(1).replace(".0", "")}`; document.getElementById("shutterVal").textContent = shutterObj.label; document.getElementById("isoVal").textContent = `ISO ${isoVal}`;
+    document.getElementById("apertureVal").textContent = `f/${fVal.toFixed(1).replace(".0", "")}`;
+    document.getElementById("shutterVal").textContent = shutterObj.label;
+    document.getElementById("isoVal").textContent = `ISO ${isoVal}`;
 
-    document.getElementById("hudAperture").textContent = `F${fVal.toFixed(1)}`; document.getElementById("hudShutter").textContent = shutterObj.label.replace(" s", ""); document.getElementById("hudIso").textContent = `ISO ${isoVal}`;
+    document.getElementById("hudAperture").textContent = `F${fVal.toFixed(1)}`;
+    document.getElementById("hudShutter").textContent = shutterObj.label.replace(" s", "");
+    document.getElementById("hudIso").textContent = `ISO ${isoVal}`;
 
+    // =========================================================================
     // 1. BELICHTUNG BERECHNEN (EV-Differenz zur Szene)
+    // =========================================================================
     // EV_camera = log2(N^2 / t) - log2(ISO / 100)
     const evCamera = Math.log2((fVal * fVal) / shutterObj.val) - Math.log2(isoVal / 100);
-    const sceneTarget = SCENES[currentScene].targetEv100;
-    // Positiver evDiff = Bild ist heller als Ziel; Negativ = dunkler
-    const evDiff = sceneTarget - evCamera;
+    const evDiff = scene.targetEv100 - evCamera; // positiv = heller, negativ = dunkler
 
-    // Belichtungswaage aktualisieren (-3 bis +3 EV)
+    // Belichtungswaage (-3 bis +3 EV)
     const clampedEv = Math.max(-3, Math.min(3, evDiff));
     const percentPos = 50 + (clampedEv / 3) * 46;
     const evIndicator = document.getElementById("evIndicator");
-    evIndicator.style.left = `${percentPos}\%`;  if (Math.abs(evDiff) <= 0.4) { evIndicator.style.backgroundColor = "var(--accent-green)"; } else if (Math.abs(evDiff) <= 1.5) { evIndicator.style.backgroundColor = "var(--accent-warn)"; } else { evIndicator.style.backgroundColor = "var(--canon-red)"; }  const evSign = evDiff > 0.05 ? "+" : ""; document.getElementById("hudEvText").textContent = `${evSign}${evDiff.toFixed(1)} EV`;  // Helligkeits-Overlay im Bild anpassen const exposureLayer = document.getElementById("exposureLayer"); if (evDiff < 0) { // Unterbelichtung (Abdunkeln) const darkness = Math.min(0.92, Math.abs(evDiff) * 0.26); exposureLayer.style.backgroundColor = `rgba(0, 0, 0, ${dark
+    evIndicator.style.left = `${percentPos}%`;
+
+    if (Math.abs(evDiff) <= 0.4) {
+      evIndicator.style.backgroundColor = "var(--accent-green)";
+    } else if (Math.abs(evDiff) <= 1.5) {
+      evIndicator.style.backgroundColor = "var(--accent-warn)";
+    } else {
+      evIndicator.style.backgroundColor = "var(--canon-red)";
+    }
+
+    const evSign = evDiff > 0.05 ? "+" : "";
+    document.getElementById("hudEvText").textContent = `${evSign}${evDiff.toFixed(1)} EV`;
+
+    // Helligkeits-Overlay & CSS Brightness
+    const exposureLayer = document.getElementById("exposureLayer");
+    const sceneStage = document.getElementById("sceneStage");
+
+    if (evDiff < 0) {
+      const darkness = Math.min(0.92, Math.abs(evDiff) * 0.24);
+      exposureLayer.style.backgroundColor = `rgba(0, 0, 0, ${darkness.toFixed(3)})`;
+    } else if (evDiff > 0) {
+      const brightness = Math.min(0.92, evDiff * 0.26);
+      exposureLayer.style.backgroundColor = `rgba(255, 255, 255, ${brightness.toFixed(3)})`;
+    } else {
+      exposureLayer.style.backgroundColor = "rgba(0, 0, 0, 0)";
+    }
+
+    // Zusätzlicher realistischer Kontrast-/Helligkeitseffekt
+    const brightnessFactor = Math.max(0.22, Math.min(2.3, Math.pow(2, evDiff * 0.52)));
+
+    // =========================================================================
+    // 2. BLENDE -> TIEFENSCHÄRFE / BOKEH (Hintergrundunschärfe)
+    // =========================================================================
+    // Bei f/2.8 starkes Bokeh (~14px), bei f/16-f/22 gestochen scharf (0px)
+    const blurPx = Math.max(0, (1 - Math.min(1, (Math.log2(fVal) - Math.log2(2.8)) / (Math.log2(16) - Math.log2(2.8)))) * 14);
+    const sceneBg = document.getElementById("sceneBg");
+
+    // Verwacklungsunschärfe bei zu langer Verschlusszeit (< 1/30 s)
+    let shakePx = 0;
+    if (shutterObj.val > 1 / 30) {
+      shakePx = Math.min(6, (Math.log2(shutterObj.val) - Math.log2(1 / 30)) * 1.15);
+    }
+
+    sceneBg.style.filter = `blur(${blurPx.toFixed(1)}px)`;
+    sceneStage.style.filter = `brightness(${brightnessFactor.toFixed(2)})` + (shakePx > 0 ? ` blur(${shakePx.toFixed(1)}px)` : "");
+
+    // Tiefenschärfe-Anzeige aktualisieren
+    const dofPercent = Math.min(100, Math.max(10, ((fVal - 2.8) / (22 - 2.8)) * 100));
+    document.getElementById("dofBarFill").style.width = `${dofPercent}%`;
+    let dofLabel = "Sehr gering (Starkes Bokeh)";
+    if (fVal >= 4 && fVal < 7.1) dofLabel = "Gering bis mittel";
+    else if (fVal >= 7.1 && fVal < 11) dofLabel = "Hoch (Viel Schärfe)";
+    else if (fVal >= 11) dofLabel = "Sehr hoch (Landschaft)";
+    document.getElementById("dofText").textContent = dofLabel;
+    document.getElementById("badgeDof").textContent = `Bokeh: ${blurPx.toFixed(1)}px`;
+
+    // =========================================================================
+    // 3. VERSCHLUSSZEIT -> BEWEGUNGSUNSCHÄRFE (Motion Blur)
+    // =========================================================================
+    const subjectIcon = document.getElementById("subjectIcon");
+    const motionBlurNode = document.getElementById("motionBlurNode");
+    let motionX = 0;
+
+    if (scene.moving) {
+      if (shutterObj.val > 1 / 500) {
+        motionX = Math.min(26, (Math.log2(shutterObj.val) - Math.log2(1 / 500)) * 2.6);
+      }
+      motionBlurNode.setAttribute("stdDeviation", `${motionX.toFixed(1)} 0`);
+      subjectIcon.style.filter = motionX > 0.4
+        ? "url(#motionBlurFilter) drop-shadow(0 10px 14px rgba(0,0,0,0.55))"
+        : "drop-shadow(0 10px 14px rgba(0,0,0,0.55))";
+    } else {
+      motionBlurNode.setAttribute("stdDeviation", "0 0");
+      subjectIcon.style.filter = "drop-shadow(0 10px 14px rgba(0,0,0,0.55))";
+    }
+
+    const badgeShake = document.getElementById("badgeShake");
+    if (shakePx > 0.2) {
+      badgeShake.textContent = "⚠ Verwacklung!";
+      badgeShake.style.color = "#ff5c5c";
+    } else {
+      badgeShake.textContent = "● Stabil";
+      badgeShake.style.color = "var(--accent-green)";
+    }
+
+    // =========================================================================
+    // 4. ISO -> DYNAMISCHES BILDRAUSCHEN (inkl. Kamera-Rauschfaktor)
+    // =========================================================================
+    const isoStops = Math.log2(isoVal / 100); // 0 bei ISO 100, 10 bei ISO 102400
+    const rawNoise = (isoStops / 10) * 0.92 * cam.noiseFactor;
+    const noiseOpacity = Math.max(0, Math.min(0.92, rawNoise));
+    document.getElementById("noiseCanvas").style.opacity = noiseOpacity.toFixed(2);
+
+    // =========================================================================
+    // 5. FEEDBACK & ANALYSE-LISTE AUF DEUTSCH
+    // =========================================================================
+    const feedback = [];
+
+    // Belichtung
+    if (Math.abs(evDiff) <= 0.4) {
+      feedback.push(`<li><span class="tag-ok">Belichtung optimal (${evSign}${evDiff.toFixed(1)} EV):</span> Das Bild ist ausgewogen belichtet.</li>`);
+    } else if (evDiff < -0.4 && evDiff >= -1.5) {
+      feedback.push(`<li><span class="tag-warn">Leicht unterbelichtet (${evDiff.toFixed(1)} EV):</span> Öffne die Blende, wähle eine längere Zeit oder erhöhe den ISO.</li>`);
+    } else if (evDiff < -1.5) {
+      feedback.push(`<li><span class="tag-err">Stark unterbelichtet (${evDiff.toFixed(1)} EV):</span> Wichtige Bilddetails gehen in den Schatten verloren.</li>`);
+    } else if (evDiff > 0.4 && evDiff <= 1.5) {
+      feedback.push(`<li><span class="tag-warn">Leicht überbelichtet (+${evDiff.toFixed(1)} EV):</span> Reduziere den ISO, schließe die Blende oder verkürze die Zeit.</li>`);
+    } else {
+      feedback.push(`<li><span class="tag-err">Stark überbelichtet (+${evDiff.toFixed(1)} EV):</span> Helle Bildbereiche brennen komplett weiß aus.</li>`);
+    }
+
+    // Blende / Tiefenschärfe
+    if (fVal <= 4.0) {
+      feedback.push(`<li><strong>Blende f/${fVal.toFixed(1).replace(".0", "")}:</strong> Große Öffnung – viel Licht und starke Hintergrundunschärfe (schönes Bokeh).</li>`);
+    } else if (fVal >= 11) {
+      feedback.push(`<li><strong>Blende f/${fVal.toFixed(1).replace(".0", "")}:</strong> Stark geschlossen – maximale Tiefenschärfe, ideal für Landschaften, aber wenig Licht.</li>`);
+    } else {
+      feedback.push(`<li><strong>Blende f/${fVal.toFixed(1).replace(".0", "")}:</strong> Ausgewogene Tiefenschärfe zwischen Motiv und Hintergrund.</li>`);
+    }
+
+    // Verschlusszeit / Bewegung
+    if (scene.moving && shutterObj.val <= 1 / 500) {
+      feedback.push(`<li><span class="tag-ok">Verschlusszeit ${shutterObj.label}:</span> Schnelle Bewegungen werden knackscharf eingefroren.</li>`);
+    } else if (scene.moving && shutterObj.val > 1 / 500) {
+      feedback.push(`<li><span class="tag-warn">Bewegungsunschärfe (${shutterObj.label}):</span> Für Sport/Bewegung sind Zeiten ab 1/500 s empfohlen.</li>`);
+    }
+    if (shutterObj.val > 1 / 30) {
+      feedback.push(`<li><span class="tag-err">Verwacklungsgefahr (${shutterObj.label}):</span> Aus der Hand droht Unschärfe im gesamten Bild – Stativ nutzen!</li>`);
+    }
+
+    // ISO / Bildrauschen
+    if (isoVal <= 800) {
+      feedback.push(`<li><span class="tag-ok">ISO ${isoVal}:</span> Sehr sauberes Bild ohne störendes Rauschen auf der ${cam.name}.</li>`);
+    } else if (isoVal <= 6400) {
+      feedback.push(`<li><strong>ISO ${isoVal}:</strong> Gutes Gleichgewicht für wenig Licht; leichtes Korn auf der ${cam.name} (Faktor ${cam.noiseFactor}).</li>`);
+    } else {
+      feedback.push(`<li><span class="tag-warn">ISO ${isoVal}:</span> Deutlich sichtbares Bildrauschen. Prüfe, ob eine offenere Blende oder längere Zeit möglich ist.</li>`);
+    }
+
+    document.getElementById("feedbackList").innerHTML = feedback.join("");
+  }
+
+  // Initialisierung beim Laden der Seite
+  window.addEventListener("DOMContentLoaded", () => {
+    initNoiseCanvas();
+    document.getElementById("sceneBg").innerHTML = SCENE_SVGS[currentScene];
+    onCameraChange();
+  });
+</script>
+
+</body>
+</html>
