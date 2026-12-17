@@ -1,207 +1,599 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>sucher — Kamera-Simulator</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<style>
-:root{--bg:#16161a;--panel:#1e1e23;--line:#34343b;--ink:#efe9df;--mute:#8f8a82;--acc:#e8683c;--ok:#7fc28a;--warn:#e6b84f;--bad:#e05c5c;
-  --sans:"Archivo",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;color-scheme:dark;box-sizing:border-box;
-  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-*,*::before,*::after{box-sizing:inherit}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans)}
-header{max-width:1240px;margin:0 auto;padding:28px 20px 8px}
-h1{font-size:clamp(28px,5vw,44px);font-weight:800;letter-spacing:-.02em;margin:0}
-header p{color:var(--mute);margin:4px 0 0;max-width:62ch}
-main{max-width:1240px;margin:0 auto;padding:12px 20px 48px}
-.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
-.tab{font:600 13px var(--sans);background:var(--panel);color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:7px 14px;cursor:pointer}
-.tab[aria-selected="true"]{color:var(--bg);background:var(--ink);border-color:var(--ink)}
-button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.sim{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px}
-@media(max-width:920px){.sim{grid-template-columns:1fr}}
-.stage{position:relative;aspect-ratio:1000/640;border-radius:10px;overflow:hidden;background:#000;border:1px solid var(--line)}
-.stage.is-solved{border-color:var(--ok);box-shadow:0 0 0 2px var(--ok)}
-.scene-frame,.scene-frame svg,.af-layer,.af-svg,.fx{position:absolute;inset:0;width:100%;height:100%}
-.scene-frame{transition:filter .15s}
-.af-layer{pointer-events:none}
-.af-rect{fill:none;stroke:transparent}
-.af-mark{fill:none;stroke:#7fe08f;stroke-width:2}
-.af-text{fill:#7fe08f;font-family:var(--mono)}
-.af.is-soft .af-mark{stroke:var(--warn)}.af.is-soft .af-text{fill:var(--warn)}
-.af.is-miss .af-mark{stroke:var(--bad)}.af.is-miss .af-text{fill:var(--bad)}
-.fx{pointer-events:none;opacity:0}
-#clipLayer{background:#fff;mix-blend-mode:screen}
-#shadowLayer{background:#000}
-#grainLayer{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.4 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");mix-blend-mode:overlay}
-.grid{background:linear-gradient(90deg,transparent calc(33.33% - .5px),rgba(255,255,255,.35) 0,rgba(255,255,255,.35) calc(33.33% + .5px),transparent 0,transparent calc(66.66% - .5px),rgba(255,255,255,.35) 0,rgba(255,255,255,.35) calc(66.66% + .5px),transparent 0),linear-gradient(transparent calc(33.33% - .5px),rgba(255,255,255,.35) 0,rgba(255,255,255,.35) calc(33.33% + .5px),transparent 0,transparent calc(66.66% - .5px),rgba(255,255,255,.35) 0,rgba(255,255,255,.35) calc(66.66% + .5px),transparent 0)}
-.stage.grid-on .grid{opacity:1}
-.hud{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:4px 16px;padding:8px 12px;background:linear-gradient(transparent,rgba(0,0,0,.75));font:600 13px var(--mono);color:#e9f3e5}
-.hud .is-off{color:var(--bad)}
-.hud-top{position:absolute;top:8px;left:12px;font:12px var(--mono);color:rgba(255,255,255,.8);text-shadow:0 1px 2px #000}
-.flag{position:absolute;top:8px;right:12px;font:600 12px var(--sans);background:var(--ok);color:#102014;padding:3px 10px;border-radius:999px;display:none}
-.stage.is-solved .flag{display:block}
-.stage.zoom-anim .scene-frame{animation:z .25s ease-out}
-@keyframes z{from{transform:scale(.97);opacity:.7}}
-@media(prefers-reduced-motion:reduce){.stage.zoom-anim .scene-frame{animation:none}}
-.tools{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
-.tools button{font:600 13px var(--sans);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
-.tools button[aria-pressed="true"]{border-color:var(--acc);color:var(--acc)}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
-.panel h2{font-size:15px;margin:0 0 8px}
-.dial{margin:12px 0}
-.dial-head{display:flex;justify-content:space-between;align-items:baseline}
-.dial-head label{color:var(--mute);font-size:13px}
-.dial-val{font:600 18px var(--mono)}.dial-val small{font-size:11px;color:var(--mute);margin-left:2px}
-.dial input[type=range]{width:100%;accent-color:var(--acc)}
-.dial-ends{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--mute)}
-.dial-hint{font-size:12px;color:var(--warn);min-height:1em}
-.dial.is-limited .dial-val{color:var(--warn)}
-select{width:100%;font:14px var(--sans);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px}
-.meter{position:relative;height:30px;margin:6px 0}
-.meter-ticks{display:flex;justify-content:space-between;height:100%;align-items:end}
-.meter-ticks i{width:1px;height:40%;background:var(--line)}.meter-ticks i.is-mid{height:100%;background:var(--mute)}
-.meter-needle{position:absolute;top:0;bottom:0;width:3px;margin-left:-1.5px;background:var(--bad);transition:left .15s}
-.meter-needle.is-ok{background:var(--ok)}
-.meter-value{font:600 16px var(--mono)}.meter-value.is-ok{color:var(--ok)}.meter-value.is-warn{color:var(--warn)}.meter-value.is-bad{color:var(--bad)}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
-@media(max-width:600px){.stats{grid-template-columns:repeat(2,1fr)}}
-.stats div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
-.stats span{display:block;font-size:12px;color:var(--mute)}.stats b{font:600 16px var(--mono)}
-.depth{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-top:12px;overflow-x:auto}
-#depthSvg{display:block;width:100%;min-width:300px;height:auto}
-.hint-item{font-size:14px;padding:8px 10px;border-left:3px solid var(--warn);background:rgba(230,184,79,.08);margin-top:8px}
-.hint-item.is-ok{border-color:var(--ok);background:rgba(127,194,138,.08)}
-#taskBrief{color:var(--mute);margin:0 0 8px}
-.checks{list-style:none;margin:0;padding:0}
-.check{display:flex;gap:8px;align-items:flex-start;font-size:14px;padding:4px 0}
-.check .box{flex:none;width:18px;height:18px;border:1px solid var(--line);border-radius:4px;color:transparent;font-size:12px;text-align:center;line-height:17px}
-.check.is-done .box{background:var(--ok);border-color:var(--ok);color:#102014}
-.cam-info{margin:10px 0 0;font-size:13px}
-.cam-row{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid var(--line)}
-.cam-row dt{color:var(--mute)}.cam-row dd{margin:0;text-align:right}
-.iso-ext{font-size:13px;color:var(--mute);display:flex;gap:6px;align-items:center}
-.tasks h2{font-size:22px;margin:36px 0 12px}
-.task-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
-.task-card{text-align:left;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;cursor:pointer;display:flex;flex-direction:column;gap:6px}
-.task-card:hover{border-color:var(--mute)}
-.task-card.is-active{border-color:var(--acc)}
-.task-card.is-solved .task-index::after{content:" ✓";color:var(--ok)}
-.task-index{font-size:12px;color:var(--acc);font-weight:600}
-.task-card h3{margin:0;font-size:17px}.task-card p{margin:0;color:var(--mute);font-size:14px}
-.task-meta{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
-.task-go{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Canon Kamera-Simulator – Belichtungsdreieck</title>
+  <style>
+    :root {
+      --bg-dark: #141518;
+      --panel-bg: #1e2025;
+      --border-color: #32363f;
+      --text-main: #f1f3f5;
+      --text-muted: #9aa0a6;
+      --canon-red: #cc0000;
+      --accent-green: #2ecc71;
+      --accent-warn: #f39c12;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    header {
+      background-color: #0d0e10;
+      padding: 16px 24px;
+      border-bottom: 2px solid var(--canon-red);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    header h1 {
+      font-size: 1.25rem;
+      letter-spacing: 0.5px;
+    }
+
+    header span {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .main-container {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 20px;
+      padding: 20px;
+      flex: 1;
+    }
+
+    @media (max-width: 900px) {
+      .main-container {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* LINKE SEITE: LIVE-SUCHER / BEISPIELBILD */
+    .viewport-section {
+      background-color: var(--panel-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .scene-selector {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .scene-buttons button {
+      background: #2b2e36;
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      transition: 0.2s;
+    }
+
+    .scene-buttons button.active {
+      background: var(--canon-red);
+      border-color: var(--canon-red);
+      font-weight: 600;
+    }
+
+    .viewfinder {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      background-color: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 2px solid #2c2f36;
+    }
+
+    /* Hintergrund-Ebene (wird durch Blende unscharf) */
+    .scene-bg {
+      position: absolute;
+      inset: -20px;
+      background-size: cover;
+      background-position: center;
+      transition: filter 0.15s ease-out;
+    }
+
+    /* Vordergrund / Motiv (wird durch Verschlusszeit unscharf bei Bewegung) */
+    .scene-subject {
+      position: absolute;
+      bottom: 18%;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    .subject-card {
+      font-size: 4.5rem;
+      filter: drop-shadow(0 10px 15px rgba(0,0,0,0.6));
+      user-select: none;
+    }
+
+    @keyframes moveSubject {
+      0% { transform: translateX(-140px); }
+      50% { transform: translateX(140px); }
+      100% { transform: translateX(-140px); }
+    }
+
+    .moving {
+      animation: moveSubject 2.2s infinite ease-in-out;
+    }
+
+    /* Belichtungs-Overlay (Helligkeit) */
+    .exposure-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      transition: background-color 0.1s linear;
+    }
+
+    /* ISO-Rausch-Overlay */
+    .noise-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      background-image: radial-gradient(rgba(255,255,255,0.45) 1px, transparent 0),
+                        radial-gradient(rgba(0,0,0,0.6) 1px, transparent 0);
+      background-size: 4px 4px;
+      background-position: 0 0, 2px 2px;
+      mix-blend-mode: overlay;
+    }
+
+    /* Canon HUD im Sucher */
+    .camera-hud {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(0, 0, 0, 0.78);
+      padding: 8px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: "Courier New", Courier, monospace;
+      font-size: 0.95rem;
+      border-top: 1px solid rgba(255,255,255,0.15);
+    }
+
+    .ev-meter {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: bold;
+    }
+
+    .ev-bar {
+      width: 140px;
+      height: 8px;
+      background: #333;
+      border-radius: 4px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .ev-indicator {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 6px;
+      background: var(--accent-green);
+      left: 50%;
+      transform: translateX(-50%);
+      transition: left 0.15s, background-color 0.15s;
+    }
+
+    /* RECHTE SEITE: KAMERA-EINSTELLUNGEN */
+    .controls-section {
+      background-color: var(--panel-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .control-group label {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .control-group label strong {
+      color: var(--text-main);
+      font-size: 0.95rem;
+    }
+
+    select, input[type="range"] {
+      width: 100%;
+      background: #2b2e36;
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 0.95rem;
+    }
+
+    input[type="range"] {
+      padding: 0;
+      accent-color: var(--canon-red);
+      cursor: pointer;
+    }
+
+    .camera-specs-box {
+      background: #16181c;
+      border-left: 3px solid var(--canon-red);
+      padding: 10px 12px;
+      border-radius: 4px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .feedback-box {
+      background: #252830;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 0.88rem;
+      line-height: 1.45;
+    }
+
+    .feedback-box h4 {
+      margin-bottom: 6px;
+      color: #fff;
+      font-size: 0.92rem;
+    }
+
+    .feedback-list {
+      padding-left: 18px;
+      color: #d1d5db;
+    }
+
+    .feedback-list li {
+      margin-bottom: 4px;
+    }
+  </style>
 </head>
 <body>
+
 <header>
-  <h1>sucher</h1>
-  <p>Blende, Zeit und ISO ausprobieren und sofort sehen, was im Sucher passiert. Alles läuft im Browser.</p>
+  <h1>CANON EOS Belichtungs-Simulator</h1>
+  <span>Interaktives Lernmodul für Blende, Verschlusszeit &amp; ISO</span>
 </header>
-<main>
-  <section id="simulator">
-    <div class="tabs" role="tablist">
-      <button class="tab" role="tab" data-scenario="portrait" aria-selected="true">Porträt</button>
-      <button class="tab" role="tab" data-scenario="group" aria-selected="false">Gruppe</button>
-      <button class="tab" role="tab" data-scenario="event" aria-selected="false">Konzert</button>
-      <button class="tab" role="tab" data-scenario="dance" aria-selected="false">Tanzfläche</button>
-      <button class="tab" role="tab" data-scenario="sport" aria-selected="false">Sport</button>
-      <button class="tab" role="tab" data-scenario="street" aria-selected="false">Straße</button>
-    </div>
-    <div class="sim">
-      <div>
-        <div class="stage" id="stage">
-          <div class="scene-frame" id="sceneFrame"></div>
-          <div class="fx" id="clipLayer"></div>
-          <div class="fx" id="shadowLayer"></div>
-          <div class="fx" id="grainLayer"></div>
-          <div class="fx grid"></div>
-          <div class="af-layer" id="afLayer"></div>
-          <div class="hud-top"><span id="hudScene"></span> — <span id="hudLight"></span></div>
-          <div class="flag" id="stageFlag"></div>
-          <div class="hud"><span id="hudShutter"></span><span id="hudAperture"></span><span id="hudIso"></span><span id="hudFocus"></span><span id="hudLens"></span></div>
-        </div>
-        <div class="tools">
-          <button id="gridBtn" type="button" aria-pressed="false">Raster</button>
-          <button id="tripodBtn" type="button" aria-pressed="false">Stativ</button>
-          <button id="zoomBtn" type="button" aria-pressed="false">Fokuslupe</button>
-          <button id="resetBtn" type="button">Zurücksetzen</button>
-        </div>
-        <div class="panel">
-          <div class="dial-head"><label>Belichtungsmesser</label><span class="meter-value" id="evValue"></span></div>
-          <div class="meter"><div class="meter-ticks" id="meterTicks"></div><div class="meter-needle" id="evNeedle"></div></div>
-          <div class="dial-ends"><span>−3</span><span>0</span><span>+3</span></div>
-        </div>
-        <div class="stats">
-          <div><span>Nahpunkt</span><b id="nearValue"></b></div>
-          <div><span>Fernpunkt</span><b id="farValue"></b></div>
-          <div><span>Schärfentiefe</span><b id="dofValue"></b></div>
-          <div><span>Hyperfokal</span><b id="hyperValue"></b></div>
-        </div>
-        <div class="depth"><svg id="depthSvg" viewBox="0 0 1000 200" role="img" aria-label="Seitenansicht des Schärfebereichs"></svg></div>
-        <div id="hintBox"></div>
+
+<div class="main-container">
+  <!-- LINKE SEITE: BEISPIEL-SZENE & LIVE-VORSCHAU -->
+  <div class="viewport-section">
+    <div class="scene-selector">
+      <strong>Beispielszene wählen:</strong>
+      <div class="scene-buttons">
+        <button class="active" onclick="setScene('portrait', this)">Porträt (Tageslicht)</button>
+        <button onclick="setScene('sport', this)">Bewegung / Sport</button>
+        <button onclick="setScene('night', this)">Nacht / Wenig Licht</button>
       </div>
-      <aside>
-        <div class="panel">
-          <h2 id="taskTitle"></h2>
-          <p id="taskBrief"></p>
-          <ul class="checks" id="checkList"></ul>
-          <div class="tools"><button id="nextTaskBtn" type="button">Nächster Auftrag</button></div>
-        </div>
-        <div class="panel">
-          <label for="cameraSelect" class="dial-head">Kamera</label>
-          <select id="cameraSelect">
-            <option value="6d2">Canon EOS 6D Mark II</option><option value="5d3">Canon EOS 5D Mark III</option>
-            <option value="5d4">Canon EOS 5D Mark IV</option><option value="r">Canon EOS R</option>
-            <option value="r6m2" selected>Canon EOS R6 Mark II</option><option value="r5">Canon EOS R5</option>
-            <option value="apsc">APS-C (allgemein)</option><option value="mft">MFT (allgemein)</option>
-          </select>
-          <dl class="cam-info" id="camInfo"></dl>
-          <div class="dial"><label for="lensSelect" class="dial-head">Objektiv</label>
-            <select id="lensSelect">
-              <option value="kit">24–105 mm f/4–7,1</option><option value="fifty">50 mm f/1,8</option>
-              <option value="portrait" selected>85 mm f/1,8</option><option value="tele">70–200 mm f/2,8</option>
-            </select></div>
-          <div class="dial" id="focalDial">
-            <div class="dial-head"><label for="focalRange">Brennweite</label><span class="dial-val" id="focalValue"></span></div>
-            <input type="range" id="focalRange" min="0" max="0" step="1" value="0">
-            <div class="dial-ends"><span id="focalMin"></span><span id="focalMax"></span></div>
-          </div>
-          <div class="dial" id="apDial">
-            <div class="dial-head"><label for="apRange">Blende</label><span class="dial-val" id="apValue"></span></div>
-            <input type="range" id="apRange" min="0" max="0" step="1" value="0">
-            <div class="dial-ends"><span id="apMin"></span><span id="apMax"></span></div>
-            <div class="dial-hint" id="apHint"></div>
-          </div>
-          <div class="dial">
-            <div class="dial-head"><label for="shRange">Verschlusszeit</label><span class="dial-val" id="shValue"></span></div>
-            <input type="range" id="shRange" min="0" max="0" step="1" value="0">
-            <div class="dial-ends"><span id="shMinLbl"></span><span>1 s</span></div>
-            <div class="dial-hint" id="shHint"></div>
-          </div>
-          <div class="dial">
-            <div class="dial-head"><label for="isoRange">ISO</label><span class="dial-val" id="isoValue"></span></div>
-            <input type="range" id="isoRange" min="0" max="0" step="1" value="0">
-            <div class="dial-ends"><span>100</span><span id="isoMaxLbl"></span></div>
-            <label class="iso-ext" id="isoExtWrap"><input type="checkbox" id="isoExt"> Erweiterte ISO-Stufen (H)</label>
-            <div class="dial-hint" id="isoHint"></div>
-          </div>
-          <div class="dial">
-            <div class="dial-head"><label for="focusRange">Fokus</label><span class="dial-val" id="focusValue"></span></div>
-            <input type="range" id="focusRange" min="0" max="100" step="1" value="50">
-            <div class="dial-ends"><span>0,6 m</span><span>20 m</span></div>
-          </div>
-        </div>
-      </aside>
     </div>
-  </section>
-  <section class="tasks">
-    <h2>Lernaufträge</h2>
-    <div class="task-grid" id="taskGrid"></div>
-  </section>
-</main>
-<script src="sucher.js"></script>
-</body>
-</html>
+
+    <div class="viewfinder">
+      <div id="sceneBg" class="scene-bg"></div>
+      <div id="sceneSubject" class="scene-subject">
+        <div id="subjectIcon" class="subject-card">🧑🏽‍🎓</div>
+      </div>
+      <div id="exposureLayer" class="exposure-layer"></div>
+      <div id="noiseLayer" class="noise-layer"></div>
+
+      <div class="camera-hud">
+        <span id="hudShutter">1/125</span>
+        <span id="hudAperture">F4.0</span>
+        <div class="ev-meter">
+          <span>-3</span>
+          <div class="ev-bar">
+            <div id="evIndicator" class="ev-indicator"></div>
+          </div>
+          <span>+3</span>
+          <span id="hudEvText" style="margin-left:4px;">0.0 EV</span>
+        </div>
+        <span id="hudIso">ISO 100</span>
+      </div>
+    </div>
+
+    <div class="feedback-box">
+      <h4>Analyse der aktuellen Einstellung:</h4>
+      <ul id="feedbackList" class="feedback-list"></ul>
+    </div>
+  </div>
+
+  <!-- RECHTE SEITE: KAMERA, OBJEKTIV & BELICHTUNGSDREIECK -->
+  <div class="controls-section">
+    <div class="control-group">
+      <label for="cameraSelect">Kameramodell (Vollformat)</label>
+      <select id="cameraSelect" onchange="onCameraChange()">
+        <option value="6d2">Canon EOS 6D Mark II (26.2 MP)</option>
+        <option value="5d3">Canon EOS 5D Mark III (22.3 MP)</option>
+        <option value="5d4">Canon EOS 5D Mark IV (30.4 MP)</option>
+        <option value="eosr">Canon EOS R (30.3 MP)</option>
+        <option value="r62" selected>Canon EOS R6 Mark II (24.2 MP)</option>
+        <option value="r5">Canon EOS R5 (45.0 MP)</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label for="lensSelect">Standard-Objektiv</label>
+      <select id="lensSelect" onchange="onLensChange()"></select>
+    </div>
+
+    <div id="cameraSpecs" class="camera-specs-box"></div>
+
+    <hr style="border-color: var(--border-color);" />
+
+    <!-- BLENDE -->
+    <div class="control-group">
+      <label>
+        <span>Blende (Tiefenschärfe &amp; Lichtmenge)</span>
+        <strong id="apertureVal">f/4.0</strong>
+      </label>
+      <input type="range" id="apertureSlider" min="0" max="10" value="2" oninput="updateSimulation()" />
+    </div>
+
+    <!-- VERSCHLUSSZEIT -->
+    <div class="control-group">
+      <label>
+        <span>Verschlusszeit (Bewegung &amp; Lichtdauer)</span>
+        <strong id="shutterVal">1/125 s</strong>
+      </label>
+      <input type="range" id="shutterSlider" min="0" max="13" value="7" oninput="updateSimulation()" />
+    </div>
+
+    <!-- ISO -->
+    <div class="control-group">
+      <label>
+        <span>ISO-Empfindlichkeit (Sensorverstärkung)</span>
+        <strong id="isoVal">ISO 100</strong>
+      </label>
+      <input type="range" id="isoSlider" min="0" max="10" value="0" oninput="updateSimulation()" />
+    </div>
+  </div>
+</div>
+
+<script>
+  // Kamera-Datenbank mit nativen ISO-Grenzen, Rauschfaktor und Standard-Objektiven
+  const CAMERAS = {
+    "6d2": {
+      name: "Canon EOS 6D Mark II",
+      mount: "EF",
+      maxNativeIso: 40000,
+      noiseFactor: 1.15,
+      info: "DSLR Vollformat | Nativer ISO: 100–40.000 | Standard-Kit: EF 24-105mm f/4L IS II oder f/3.5-5.6 IS STM",
+      lenses: [
+        { name: "Canon EF 24-105mm f/4L IS II USM", minF: 4.0 },
+        { name: "Canon EF 24-105mm f/3.5-5.6 IS STM", minF: 3.5 }
+      ]
+    },
+    "5d3": {
+      name: "Canon EOS 5D Mark III",
+      mount: "EF",
+      maxNativeIso: 25600,
+      noiseFactor: 1.35,
+      info: "DSLR Profi-Klassiker | Nativer ISO: 100–25.600 | Standard-Kit: EF 24-105mm f/4L IS oder EF 24-70mm f/2.8L II",
+      lenses: [
+        { name: "Canon EF 24-105mm f/4L IS USM", minF: 4.0 },
+        { name: "Canon EF 24-70mm f/2.8L II USM", minF: 2.8 }
+      ]
+    },
+    "5d4": {
+      name: "Canon EOS 5D Mark IV",
+      mount: "EF",
+      maxNativeIso: 32000,
+      noiseFactor: 1.05,
+      info: "DSLR Vollformat | Nativer ISO: 100–32.000 | Standard-Kit: EF 24-105mm f/4L IS II oder EF 24-70mm f/2.8L II",
+      lenses: [
+        { name: "Canon EF 24-105mm f/4L IS II USM", minF: 4.0 },
+        { name: "Canon EF 24-70mm f/2.8L II USM", minF: 2.8 }
+      ]
+    },
+    "eosr": {
+      name: "Canon EOS R",
+      mount: "RF",
+      maxNativeIso: 40000,
+      noiseFactor: 1.05,
+      info: "Spiegellos (RF-Mount) | Nativer ISO: 100–40.000 | Standard-Kit: RF 24-105mm f/4L IS USM",
+      lenses: [
+        { name: "Canon RF 24-105mm f/4L IS USM", minF: 4.0 },
+        { name: "Canon RF 24-105mm f/4-7.1 IS STM", minF: 4.0 }
+      ]
+    },
+    "r62": {
+      name: "Canon EOS R6 Mark II",
+      mount: "RF",
+      maxNativeIso: 102400,
+      noiseFactor: 0.72,
+      info: "Spiegellos (Low-Light-Spezialist) | Nativer ISO: 100–102.400 | Standard-Kit: RF 24-105mm f/4L oder f/4-7.1",
+      lenses: [
+        { name: "Canon RF 24-105mm f/4L IS USM", minF: 4.0 },
+        { name: "Canon RF 24-105mm f/4-7.1 IS STM", minF: 4.0 },
+        { name: "Canon RF 24-70mm f/2.8L IS USM", minF: 2.8 }
+      ]
+    },
+    "r5": {
+      name: "Canon EOS R5",
+      mount: "RF",
+      maxNativeIso: 51200,
+      noiseFactor: 0.90,
+      info: "Spiegellos High-Res (45 MP) | Nativer ISO: 100–51.200 | Standard-Kit: RF 24-105mm f/4L IS USM",
+      lenses: [
+        { name: "Canon RF 24-105mm f/4L IS USM", minF: 4.0 },
+        { name: "Canon RF 24-70mm f/2.8L IS USM", minF: 2.8 }
+      ]
+    }
+  };
+
+  // Skalenwerte (in ganzen / halben Blendenstufen)
+  const ALL_APERTURES = [2.8, 3.5, 4.0, 4.5, 5.6, 6.3, 7.1, 8.0, 11, 16, 22];
+  const SHUTTERS = [
+    { label: "1/4000 s", val: 1/4000 },
+    { label: "1/2000 s", val: 1/2000 },
+    { label: "1/1000 s", val: 1/1000 },
+    { label: "1/500 s",  val: 1/500 },
+    { label: "1/250 s",  val: 1/250 },
+    { label: "1/125 s",  val: 1/125 },
+    { label: "1/60 s",   val: 1/60 },
+    { label: "1/30 s",   val: 1/30 },
+    { label: "1/15 s",   val: 1/15 },
+    { label: "1/8 s",    val: 1/8 },
+    { label: "1/4 s",    val: 1/4 },
+    { label: "1/2 s",    val: 0.5 },
+    { label: "1 s",      val: 1.0 },
+    { label: "2 s",      val: 2.0 }
+  ];
+  const ALL_ISOS = [100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200, 102400];
+
+  // Beispielszenen mit Ziel-Lichtwert (Target EV bei ISO 100)
+  const SCENES = {
+    portrait: {
+      name: "Porträt im Freien",
+      targetEv100: 11.0, // z.B. f/4, 1/125s, ISO 100
+      bgGradient: "linear-gradient(135deg, #4b79a1 0%, #283e51 45%, #5c8a3c 46%, #2f4f1e 100%)",
+      icon: "🧑🏽‍🎓",
+      moving: false
+    },
+    sport: {
+      name: "Bewegung / Radfahrer",
+      targetEv100: 12.0, // z.B. f/4, 1/250s, ISO 100
+      bgGradient: "linear-gradient(180deg, #6dd5fa 0%, #2980b9 55%, #555555 56%, #2c2c2c 100%)",
+      icon: "🚴‍♂️",
+      moving: true
+    },
+    night: {
+      name: "Nachtszene / Straße",
+      targetEv100: 5.0, // Dunkel: benötigt große Blende, längere Zeit oder höheren ISO
+      bgGradient: "radial-gradient(circle at 25% 30%, #f1c40f 0%, transparent 18%), radial-gradient(circle at 75% 25%, #e67e22 0%, transparent 15%), linear-gradient(180deg, #090d16 0%, #162238 65%, #111 66%, #050505 100%)",
+      icon: "🚶‍♀️",
+      moving: true
+    }
+  };
+
+  let currentScene = "portrait";
+  let availableApertures = [];
+  let availableIsos = [];
+
+  function onCameraChange() {
+    const camKey = document.getElementById("cameraSelect").value;
+    const cam = CAMERAS[camKey];
+
+    // Objektive befüllen
+    const lensSelect = document.getElementById("lensSelect");
+    lensSelect.innerHTML = "";
+    cam.lenses.forEach((lens, idx) => {
+      const opt = document.createElement("option");
+      opt.value = idx;
+      opt.textContent = lens.name;
+      lensSelect.appendChild(opt);
+    });
+
+    // ISO-Bereich an Kamera anpassen
+    availableIsos = ALL_ISOS.filter(iso => iso <= cam.maxNativeIso);
+    const isoSlider = document.getElementById("isoSlider");
+    isoSlider.max = availableIsos.length - 1;
+    if (parseInt(isoSlider.value) >= availableIsos.length) {
+      isoSlider.value = availableIsos.length - 1;
+    }
+
+    document.getElementById("cameraSpecs").textContent = cam.info;
+    onLensChange();
+  }
+
+  function onLensChange() {
+    const camKey = document.getElementById("cameraSelect").value;
+    const lensIdx = document.getElementById("lensSelect").value;
+    const lens = CAMERAS[camKey].lenses[lensIdx];
+
+    availableApertures = ALL_APERTURES.filter(f => f >= lens.minF);
+    const apSlider = document.getElementById("apertureSlider");
+    apSlider.max = availableApertures.length - 1;
+    if (parseInt(apSlider.value) >= availableApertures.length) {
+      apSlider.value = availableApertures.length - 1;
+    }
+
+    updateSimulation();
+  }
+
+  function setScene(sceneKey, btn) {
+    currentScene = sceneKey;
+    document.querySelectorAll(".scene-buttons button").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+
+    const scene = SCENES[sceneKey];
+    document.getElementById("sceneBg").style.background = scene.bgGradient;
+    document.getElementById("subjectIcon").textContent = scene.icon;
+
+    const subjectEl = document.getElementById("sceneSubject");
+    if (scene.moving) {
+      subjectEl.classList.add("moving");
+    } else {
+      subjectEl.classList.remove("moving");
+    }
+
+    updateSimulation();
+  }
+
+  function updateSimulation() {
+    const camKey = document.getElementById("cameraSelect").value;
+    const cam = CAMERAS[camKey];
+
+    const fVal = availableApertures[document.getElementById("apertureSlider").value];
+    const shutterObj = SHUTTERS[document.getElementById("shutterSlider").value];
+    const isoVal = availableIsos[document.getElementById("isoSlider").value];
+
+    // UI-Texte aktualisieren
+    document.getElementById("apertureVal").textContent = `f/${fVal.toFixed(1).replace(".0", "")}`; document.getElementById("shutterVal").textContent = shutterObj.label; document.getElementById("isoVal").textContent = `ISO ${isoVal}`;
+
+    document.getElementById("hudAperture").textContent = `F${fVal.toFixed(1)}`; document.getElementById("hudShutter").textContent = shutterObj.label.replace(" s", ""); document.getElementById("hudIso").textContent = `ISO ${isoVal}`;
+
+    // 1. BELICHTUNG BERECHNEN (EV-Differenz zur Szene)
+    // EV_camera = log2(N^2 / t) - log2(ISO / 100)
+    const evCamera = Math.log2((fVal * fVal) / shutterObj.val) - Math.log2(isoVal / 100);
+    const sceneTarget = SCENES[currentScene].targetEv100;
+    // Positiver evDiff = Bild ist heller als Ziel; Negativ = dunkler
+    const evDiff = sceneTarget - evCamera;
+
+    // Belichtungswaage aktualisieren (-3 bis +3 EV)
+    const clampedEv = Math.max(-3, Math.min(3, evDiff));
+    const percentPos = 50 + (clampedEv / 3) * 46;
+    const evIndicator = document.getElementById("evIndicator");
+    evIndicator.style.left = `${percentPos}\%`;  if (Math.abs(evDiff) <= 0.4) { evIndicator.style.backgroundColor = "var(--accent-green)"; } else if (Math.abs(evDiff) <= 1.5) { evIndicator.style.backgroundColor = "var(--accent-warn)"; } else { evIndicator.style.backgroundColor = "var(--canon-red)"; }  const evSign = evDiff > 0.05 ? "+" : ""; document.getElementById("hudEvText").textContent = `${evSign}${evDiff.toFixed(1)} EV`;  // Helligkeits-Overlay im Bild anpassen const exposureLayer = document.getElementById("exposureLayer"); if (evDiff < 0) { // Unterbelichtung (Abdunkeln) const darkness = Math.min(0.92, Math.abs(evDiff) * 0.26); exposureLayer.style.backgroundColor = `rgba(0, 0, 0, ${dark
